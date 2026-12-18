@@ -73,6 +73,22 @@ class X01Engine(initial: Match) {
             it.playerId == player.id && it.visit != Visit.NoScoreOrBust
         }
 
+    /**
+     * Read-only hints for a scoreboard. A suggested route never records a dart.
+     *
+     * @param preferredDouble Optional target to favour when routes have similar difficulty.
+     * @return Ranked routes for the current player, or none after a leg ends.
+     */
+    fun suggestions(preferredDouble: Dart? = null): List<SuggestedRoute> {
+        val player = match.currentPlayer ?: return emptyList()
+        return CheckoutAdvisor.suggest(
+            remaining = remaining(player),
+            mustOpen = mustOpen(player),
+            finish = match.rules.finish,
+            preferredDouble = preferredDouble
+        )
+    }
+
     /** @return Legal options for the Checkout button, or an empty list to hide it. */
     fun checkoutOptions(): List<CheckoutOption> {
         val player = match.currentPlayer ?: return emptyList()
