@@ -34,6 +34,23 @@ sealed interface Visit {
         override val points: Int = 0
     }
 
+    /**
+     * A bust detected from a submitted total. Keep the entered value for replay
+     * and statistics, but deduct nothing from the player's remaining score.
+     *
+     * @property submittedTotal Reachable total that broke this leg's scoring rules.
+     */
+    data class Bust(val submittedTotal: Int) : Visit {
+        init {
+            require(submittedTotal > 0 && submittedTotal in Board.totals[3]) {
+                "Invalid bust total: $submittedTotal"
+            }
+        }
+
+        /** A bust cancels the entire visit. */
+        override val points: Int = 0
+    }
+
     /** Both finishes record the actual dart count for averages and leg length. */
     sealed interface Checkout : Visit {
         override val dartsThrown: Int
@@ -86,9 +103,9 @@ sealed interface Visit {
 }
 
 /** Checks physical possibilities on a standard board, independently of match state. */
-private object Board {
+internal object Board {
     /** A miss lets us represent a player using extra darts before the winning throw. */
-    private val hits = buildSet {
+    val hits: Set<Int> = buildSet {
         add(0)
         for (number in 1..20) for (ring in 1..3) add(Dart(number, ring).points)
         add(25)
@@ -96,7 +113,7 @@ private object Board {
     }
 
     /** Each possible double, including the inner bull worth 50. */
-    private val doubles = (2..40 step 2).toSet() + 50
+    val doubles = (2..40 step 2).toSet() + 50
 
     /** Index by dart count so a total such as 179 is rejected even though it is below 180. */
     val totals = buildList<Set<Int>> {
