@@ -1,8 +1,12 @@
+/*
+ * Android UI and storage dependencies live here so the domain module
+ * can continue to run on the JVM without Android.
+ */
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    // Pure Kotlin compilation for the domain module.
-
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
 }
 
 android {
@@ -38,7 +42,18 @@ android {
     }
 }
 
+// Keep versioned schemas in Git so future migrations can be tested.
+room {
+    schemaDirectory("$projectDir/schemas")
+}
+
 dependencies {
+    // KSP generates the database implementation and checks DAO queries during the build.
+    implementation(libs.room.runtime)
+    ksp(libs.room.compiler)
+    implementation(libs.coroutines.android)
+    androidTestImplementation(libs.androidx.test.core)
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

@@ -1,9 +1,11 @@
 /**
  * Root build configuration for Darts Scorer.
- * Declares the Android and Compose plugins.
+ * Declares the Android, Compose and database tooling.
  */
 
 plugins {
+    alias(libs.plugins.ksp) apply false
+    alias(libs.plugins.room) apply false
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.kotlin.compose) apply false
 }
