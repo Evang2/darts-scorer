@@ -1,4 +1,4 @@
-package com.example.dartsscorer.ui.theme
+package com.evang2.dartsscorer.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

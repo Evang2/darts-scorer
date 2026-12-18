@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.dartsscorer"
+    namespace = "com.evang2.dartsscorer"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.dartsscorer"
+        applicationId = "com.evang2.dartsscorer"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
