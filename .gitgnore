@@ -1,0 +1,47 @@
+# =====================================================
+# Darts Scorer — Git ignore configuration
+# =====================================================
+
+# Gradle and Kotlin generated caches and build outputs
+.gradle/
+.kotlin/
+build/
+
+# Android installation and distribution packages
+*.apk
+*.aab
+
+# Android Studio machine-specific configuration
+.idea/
+*.iml
+local.properties
+
+# Native build files
+.externalNativeBuild/
+.cxx/
+
+# Application signing keys
+*.jks
+*.keystore
+keystore.properties
+
+# Environment variables and sensitive configuration
+.env
+.env.*
+secrets.properties
+
+# Google Services and OAuth credentials
+google-services.json
+client_secret*.json
+oauth_client*.json
+credentials.json
+
+# Performance profiling and debugging
+*.hprof
+captures/
+
+# Operating system generated files
+.DS_Store
+Thumbs.db
+
+*.log
