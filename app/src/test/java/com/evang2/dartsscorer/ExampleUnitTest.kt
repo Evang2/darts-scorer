@@ -1,4 +1,4 @@
-package com.example.dartsscorer
+package com.evang2.dartsscorer
 
 import org.junit.Test
 

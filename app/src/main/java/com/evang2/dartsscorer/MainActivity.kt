@@ -1,4 +1,4 @@
-package com.example.dartsscorer
+package com.evang2.dartsscorer
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,7 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
-import com.example.dartsscorer.ui.theme.DartsScorerTheme
+import com.evang2.dartsscorer.ui.theme.DartsScorerTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
