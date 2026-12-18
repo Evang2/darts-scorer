@@ -23,4 +23,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Darts Scorer"
+
 include(":app")
+include(":domain")
