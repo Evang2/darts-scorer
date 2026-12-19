@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             DartsScorerTheme {
                 val state by profiles.state.collectAsStateWithLifecycle()
+                val pending by setup.pending.collectAsStateWithLifecycle()
                 val form by setup.state.collectAsStateWithLifecycle()
                 if (form != null) SetupScreen(
                     requireNotNull(form), state.players.orEmpty(), setup::edit, setup::start
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
                     onEdit = profiles::edit,
                     onSave = profiles::save,
                     onRetry = profiles::reload,
+                    onResume = if (pending.isEmpty()) null else setup::resume,
                     onMatch = { setup.edit(Setup()) }
                 )
             }

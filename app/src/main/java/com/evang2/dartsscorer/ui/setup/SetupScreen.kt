@@ -2,6 +2,7 @@
 package com.evang2.dartsscorer.ui.setup
 
 import androidx.activity.compose.BackHandler
+import com.evang2.dartsscorer.ui.live.LiveScreen
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,8 +22,11 @@ import com.evang2.dartsscorer.domain.model.*
  */
 @Composable
 fun SetupScreen(form: Setup, roster: List<Player>, edit: (Setup?) -> Unit, start: (List<Player>) -> Unit) {
+    form.started?.let { game ->
+        LiveScreen(game) { edit(null) }
+        return
+    }
     BackHandler { edit(null) }
-    val saved = form.started
     val rules = form.rules
     val selected = form.seats.mapNotNull { id -> roster.find { it.id == id } }
     val ready = selected.isNotEmpty() && selected.size == form.seats.size && form.validated() != null
@@ -32,11 +36,8 @@ fun SetupScreen(form: Setup, roster: List<Player>, edit: (Setup?) -> Unit, start
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(onClick = { edit(null) }, enabled = !form.saving) { Text("‹  Players") }
             Text("X01", color = MaterialTheme.colorScheme.primary)
-            if (saved != null) {
-                val starter = saved.players.first { it.id == saved.legs.first().starterId }
-                Text("Match saved", style = MaterialTheme.typography.headlineLarge)
-                Text("${starter.displayName} throws first", style = MaterialTheme.typography.titleLarge)
-                Text("${saved.rules.startingScore} points each")
+            if (form.resumeFailed) {
+                Text("Couldn’t load the match. Return to Players and retry.")
                 return@Column
             }
             Text("New match", style = MaterialTheme.typography.headlineLarge)
