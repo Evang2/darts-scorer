@@ -64,6 +64,24 @@ class Report(val games: List<Result>) {
     /** First three visits of each leg, never the first three of an entire match. */
     val firstNine = legs.flatMap { it.samples.take(3) }.average3()
 
+    /** First four visits per leg, weighted by darts actually used. */
+    val firstTwelve = legs.flatMap { it.samples.take(4) }.average3()
+
+    /** Include the crossing visit because a total cannot identify the exact crossing dart. */
+    val until170 = visits.filter { it.before > 170 }.average3()
+
+    /** Visits starting at 100 or below belong to the finishing phase. */
+    val until100 = visits.filter { it.before > 100 }.average3()
+
+    /** Shared labels keep both tabs, comparison rows and chart choices in sync. */
+    val averages = linkedMapOf(
+        "3-dart average" to visits.average3(),
+        "First 9 darts" to firstNine,
+        "First 12 darts" to firstTwelve,
+        "Until 170 left" to until170,
+        "Until 100 left" to until100
+    )
+
     /** @param threshold Score at a visit boundary. @return Mean darts from first qualifying visit in won legs. */
     private fun from(threshold: Int) = wins.mapNotNull { leg ->
         leg.samples.dropWhile { it.before > threshold }.takeIf { it.isNotEmpty() }?.sumOf { it.visit.dartsThrown }
@@ -83,8 +101,7 @@ class Report(val games: List<Result>) {
         val mean = visits.map { it.visit.points }.mean()
         val spread = mean?.let { sqrt(visits.sumOf { s -> val d = s.visit.points - it; d*d } / visits.size) }
         return linkedMapOf(
-            "Overview" to linkedMapOf(
-                "3-dart average" to visits.average3(), "First 9" to firstNine,
+            "Overview" to (averages + linkedMapOf<String, Number?>(
                 "First 6" to legs.flatMap { it.samples.take(2) }.average3(),
                 "Checkout %" to checkout, "Win %" to winRate, "Games incl. solo" to games.size,
                 "Matches" to contests.size, "Wins" to form.count { it }, "Losses" to form.count { !it },
@@ -92,8 +109,8 @@ class Report(val games: List<Result>) {
                 "Current win streak" to form.takeLastWhile { it }.size,
                 "Best win streak" to form.runOf(true), "Longest losing streak" to form.runOf(false),
                 "Deciding leg %" to ratio(deciders.count { it.won } * 100, deciders.size)
-            ),
-            "Scoring" to linkedMapOf<String, Number?>(
+            )),
+            "Scoring" to (averages + linkedMapOf<String, Number?>(
                 "Points" to points, "Darts" to darts, "Visits" to visits.size,
                 "Single dart" to ratio(points, darts),
                 "Highest visit" to visits.maxOfOrNull { it.visit.points },
@@ -103,7 +120,6 @@ class Report(val games: List<Result>) {
                 "Visit std. dev." to spread, "Under 40" to visits.count { it.visit.points < 40 },
                 "No score / bust" to zero, "Zero visits %" to ratio(zero * 100, visits.size),
                 "Confirmed busts" to visits.count { it.visit is Visit.Bust },
-                "Avg above 170" to visits.filter { it.before > 170 }.average3(),
                 "Avg 101–170" to visits.filter { it.before in 101..170 }.average3(),
                 "Avg 41–100" to visits.filter { it.before in 41..100 }.average3(),
                 "Avg 40 or below" to visits.filter { it.before <= 40 }.average3()
@@ -114,7 +130,7 @@ class Report(val games: List<Result>) {
                     put(label, count)
                     put("$label %", ratio(count * 100, visits.size))
                 }
-            },
+            }),
             "Finishing" to linkedMapOf(
                 "Checkout %" to checkout, "Reported attempts" to attempts, "Doubles hit" to hits.size,
                 "Unknown visits" to missing, "Unknown targets" to hits.count { it.finishingDouble == null },

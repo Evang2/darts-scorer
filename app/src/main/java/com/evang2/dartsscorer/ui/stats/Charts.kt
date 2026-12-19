@@ -70,7 +70,7 @@ internal fun DoubleBoard(report: Report) {
 /** @param report Selected player and date range. Trend points follow match start order. */
 @Composable
 internal fun Charts(report: Report) {
-    val kinds = listOf("Average", "First 9 vs average", "Rolling 10", "Checkout %", "Win %",
+    val kinds = report.averages.keys.toList() + listOf("First 9 vs average", "Rolling 10", "Checkout %", "Win %",
         "100+ / 140+ / 180", "Personal best", "By leg", "Scores", "Leg lengths", "Doubles",
         "Opponents", "Wins & losses", "Activity")
     var kind by remember { mutableStateOf(kinds.first()) }
@@ -132,7 +132,7 @@ private fun Trend(report: Report, kind: String) {
             "Rolling 10" -> listOf(games.indices.map { i ->
                 Report(games.subList(maxOf(0, i-9), i+1)).visits.average3()
             })
-            else -> listOf(avg)
+            else -> listOf(singles.map { it.averages[kind] })
         }
     }
     val colors = listOf(MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.primary,

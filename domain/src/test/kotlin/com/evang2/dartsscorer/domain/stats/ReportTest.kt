@@ -108,4 +108,35 @@ class ReportTest {
         assertEquals(date.minusDays(3), earlier.start)
         assertFalse(earlier.includes(date))
     }
+
+    /** Exactly 170 and 100 end the scoring windows. A two-dart finish counts only twice. */
+    @Test fun fiveAverages() {
+        val x = X01Engine(Match.start(listOf(a), rules = X01Rules(501, length = 1)))
+        for (total in listOf(100, 100, 100, 31, 70)) x.submit(total)
+        x.finish(2, 1, Dart(20, 2))
+        val r = report(x)
+        assertEquals(501.0 * 3 / 17, r.visits.average3()!!, .00001)
+        assertEquals(100.0, r.firstNine)
+        assertEquals(82.75, r.firstTwelve)
+        assertEquals(82.75, r.until170)
+        assertEquals(80.2, r.until100)
+        for (tab in listOf("Overview", "Scoring"))
+            assertEquals(r.averages, r.metrics().getValue(tab).filterKeys { it in r.averages })
+    }
+
+    /** Short legs restart the opening windows and targets already reached have no sample. */
+    @Test fun shortLegsAndCrossing() {
+        val x = X01Engine(Match.start(listOf(a), rules = X01Rules(170, length = 3)))
+        repeat(2) {
+            x.submit(130)
+            x.finish(1, 1, Dart(20, 2))
+            if (it == 0) x.nextLeg()
+        }
+        val r = report(x)
+        assertNull(r.until170)
+        assertEquals(130.0, r.until100)
+        assertEquals(127.5, r.firstTwelve)
+        assertEquals(127.5, r.firstNine)
+        assertTrue(Report(emptyList()).averages.values.all { it == null })
+    }
 }

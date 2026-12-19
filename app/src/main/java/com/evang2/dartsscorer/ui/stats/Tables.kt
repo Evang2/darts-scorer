@@ -40,22 +40,10 @@ internal fun Measures(tab: String, now: Report, previous: Report) {
     val baseline = remember(previous) { previous.metrics() }.getValue(tab)
     val comparing = previous.games.isNotEmpty()
     val palette = MaterialTheme.colorScheme
-    if (tab == "Overview") {
-        Surface(color = palette.surfaceVariant, shape = MaterialTheme.shapes.large) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                for ((label, number) in listOf("Average" to now.visits.average3(), "First 9" to now.firstNine, "Out %" to now.checkout)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(label)
-                        Text(number.fmt(), color = palette.secondary, style = MaterialTheme.typography.titleLarge)
-                    }
-                }
-            }
-        }
-        for (n in listOf(5, 10)) Text("Last $n   " + now.form.takeLast(n).joinToString("  ") { if (it) "W" else "L" }.ifEmpty { "—" })
-        Text("Solo games count for scoring, not competitive records.")
+    val showAverages = tab == "Overview" || tab == "Scoring"
+    if (showAverages) {
+        Text("Averages per 3 darts", style = MaterialTheme.typography.titleLarge, color = palette.secondary)
     }
-    if (now.missing > 0) Text("Checkout rate unavailable · ${now.missing} visits with unknown attempts.", color = palette.primary)
-    if (comparing) Text("Rate changes are percentage points.")
     Line("Metric", "Now", if (comparing) "Other" else "", if (comparing) "Δ" else "")
     HorizontalDivider()
     for ((label, value) in values) {
@@ -63,7 +51,7 @@ internal fun Measures(tab: String, now: Report, previous: Report) {
         val diff = if (value != null && b != null) value.toDouble() - b.toDouble() else null
         val lower = label in listOf("Best leg","Worst leg","Darts per win","Losses","Sets lost","Legs lost",
             "Longest losing streak","Left on loss","Visit std. dev.","Zero visits %") || label.startsWith("Darts from")
-        val higher = label.contains("avg") || label.contains("average") || label.startsWith("First ") ||
+        val higher = label in now.averages || label.contains("avg") || label.contains("average") || label.startsWith("First ") ||
             label in listOf("Checkout %","Win %","Leg win %","Highest checkout","Highest visit","Opening win %","Second win %","Deciding leg %")
         val ink = when {
             diff == null || abs(diff) < 0.005 || (!lower && !higher) -> palette.onSurface
@@ -73,6 +61,18 @@ internal fun Measures(tab: String, now: Report, previous: Report) {
         val change = if (diff == null) "—" else (if (diff > 0) "+" else "") +
             (if (value is Int && b is Int) diff.toInt().toString() else diff.fmt())
         Line(label, value.fmt(), if (comparing) b.fmt() else "", if (comparing) change else "", ink)
+        if (showAverages && label == now.averages.keys.last()) {
+            HorizontalDivider()
+            Text("Opening averages reset each leg. Target averages include the visit that reaches or passes the target.",
+                style = MaterialTheme.typography.bodySmall)
+            Text(tab, style = MaterialTheme.typography.titleLarge)
+        }
+    }
+    if (now.missing > 0) Text("Checkout rate unavailable · ${now.missing} visits with unknown attempts.", color = palette.primary)
+    if (comparing) Text("Rate changes are percentage points.")
+    if (tab == "Overview") {
+        for (n in listOf(5, 10)) Text("Last $n   " + now.form.takeLast(n).joinToString("  ") { if (it) "W" else "L" }.ifEmpty { "—" })
+        Text("Solo games count for scoring, not competitive records.")
     }
     when (tab) {
         "Finishing" -> {
