@@ -38,6 +38,7 @@ private val colours = mapOf(
  * @param onEdit Change or dismiss the draft.
  * @param onSave Confirm the current draft.
  * @param onRetry Retry a failed database read.
+ * @param onResume Available only with unfinished games.
  * @param onMatch Open X01 setup with the current roster.
  */
 @Composable
@@ -46,13 +47,19 @@ fun PlayersScreen(
     onEdit: (PlayerDraft?) -> Unit,
     onSave: () -> Unit,
     onRetry: () -> Unit,
-    onMatch: () -> Unit = {}
+    onMatch: () -> Unit = {},
+    onResume: (() -> Unit)? = null
 ) {
     val palette = MaterialTheme.colorScheme
     val players = state.players
     Scaffold(
         bottomBar = {
             Column(Modifier.navigationBarsPadding().padding(20.dp)) {
+                if (onResume != null) {
+                    OutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
+                        Text("Resume latest match")
+                    }
+                }
                 if (!players.isNullOrEmpty() && !state.readFailed) {
                     FilledTonalButton(onClick = onMatch, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                         Text("New match")

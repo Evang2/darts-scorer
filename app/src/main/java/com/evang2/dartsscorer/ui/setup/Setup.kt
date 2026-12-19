@@ -1,6 +1,7 @@
 /* Translate partially typed X01 settings into valid domain rules before writing to Room. */
 package com.evang2.dartsscorer.ui.setup
 
+import com.evang2.dartsscorer.ui.live.LiveGame
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.evang2.dartsscorer.data.MatchRepository
@@ -19,6 +20,7 @@ import java.util.UUID
  * @property rules Remaining options and defaults from the scoring engine.
  * @property saving Prevent repeat taps while Room writes.
  * @property failed Whether to show the retry message.
+ * @property resumeFailed Show a loading error rather than a blank new game.
  * @property started Saved opening position for the next screen.
  */
 data class Setup(
@@ -31,7 +33,8 @@ data class Setup(
     val rules: X01Rules = X01Rules(),
     val saving: Boolean = false,
     val failed: Boolean = false,
-    val started: Match? = null
+    val resumeFailed: Boolean = false,
+    val started: LiveGame? = null
 ) {
     /**
      * @param id Profile tapped in the roster.
@@ -64,6 +67,26 @@ class SetupViewModel(private val matches: MatchRepository) : ViewModel() {
     /** Read-only snapshot observed by the activity. */
     val state = current.asStateFlow()
 
+    /** Display Resume only when a game is available. */
+    val pending = matches.unfinishedIds.catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Reopen the last saved turn without creating a second game. */
+    fun resume() {
+        if (current.value != null) return
+        current.value = Setup(saving = true)
+        viewModelScope.launch {
+            try {
+                val session = matches.resumeLatest()
+                current.value = session?.let { Setup(started = LiveGame(it, viewModelScope)) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                current.value = Setup(resumeFailed = true)
+            }
+        }
+    }
+
     /** @param next New form, or null to leave setup. */
     fun edit(next: Setup?) {
         if (current.value?.saving != true) current.value = next?.copy(failed = false)
@@ -79,7 +102,7 @@ class SetupViewModel(private val matches: MatchRepository) : ViewModel() {
         viewModelScope.launch {
             try {
                 val session = matches.start(players, form.first, rules)
-                current.value = form.copy(started = session.state.value, failed = false)
+                current.value = form.copy(started = LiveGame(session, viewModelScope), failed = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
