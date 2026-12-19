@@ -5,6 +5,8 @@
 package com.evang2.dartsscorer
 
 import android.graphics.Color
+import com.evang2.dartsscorer.ui.setup.*
+import com.evang2.dartsscorer.data.MatchRepository
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -33,6 +35,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Retain the match form through rotation without sharing editor state. */
+    private val setup by viewModels<SetupViewModel> {
+        viewModelFactory {
+            initializer { SetupViewModel(MatchRepository(DatabaseProvider.get(applicationContext).matchDao())) }
+        }
+    }
+
     /** @param savedInstanceState State Android retained from a previous activity instance. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,11 +50,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             DartsScorerTheme {
                 val state by profiles.state.collectAsStateWithLifecycle()
-                PlayersScreen(
+                val form by setup.state.collectAsStateWithLifecycle()
+                if (form != null) SetupScreen(
+                    requireNotNull(form), state.players.orEmpty(), setup::edit, setup::start
+                ) else PlayersScreen(
                     state = state,
                     onEdit = profiles::edit,
                     onSave = profiles::save,
-                    onRetry = profiles::reload
+                    onRetry = profiles::reload,
+                    onMatch = { setup.edit(Setup()) }
                 )
             }
         }
