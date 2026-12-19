@@ -1,0 +1,144 @@
+/* Weighted X01 statistics. Missing measurements stay null so charts can show gaps. */
+package com.evang2.dartsscorer.domain.stats
+
+import com.evang2.dartsscorer.domain.model.*
+import kotlin.math.sqrt
+
+/** @param total Numerator. @param count Denominator. @return Null for no observations. */
+private fun ratio(total: Number, count: Int) = if (count == 0) null else total.toDouble() / count
+
+/** @return Three-dart average weighted by actual darts, including misses. */
+fun List<Sample>.average3() = ratio(sumOf { it.visit.points } * 3.0, sumOf { it.visit.dartsThrown })
+
+/** @return Mean or null instead of NaN for an empty list. */
+private fun List<Int>.mean() = ratio(sum(), size)
+
+/** @param target Desired result. @return Longest consecutive run of that result. */
+private fun List<Boolean>.runOf(target: Boolean): Int {
+    var run = 0
+    var best = 0
+    for (win in this) {
+        run = if (win == target) run + 1 else 0
+        best = maxOf(run, best)
+    }
+    return best
+}
+
+/** @property games Filtered matches for exactly one player in chronological order. */
+class Report(val games: List<Result>) {
+    /** All finished legs including practice. */
+    val legs = games.flatMap { it.legs }
+    /** Individual visits, ordered by game and leg. */
+    val visits = legs.flatMap { it.samples }
+    /** Head-to-head and multiplayer games, excluding practice. */
+    val contests = games.filter { it.competitive }
+    /** Competitive form in chronological order. */
+    val form = contests.map { it.won }
+    /** Won legs supply actual winning dart counts. */
+    val wins = legs.filter { it.won }
+    /** Only actual checkouts contribute to checkout records. */
+    val outs = visits.mapNotNull { it.visit as? Visit.Checkout }
+    /** Straight-out finishes do not count as attempts at double. */
+    val hits = outs.filterIsInstance<Visit.DoubleOut>()
+    /** Unknown double targets stay separate from the reported distribution. */
+    val doubles = hits.mapNotNull { it.finishingDouble }.groupingBy { it.notation }.eachCount()
+    /** Unknown attempts must never improve checkout percentage. */
+    val missing = visits.count { it.attempts == null }
+    /** Includes reported attempts on winning and unsuccessful visits. */
+    val attempts = visits.sumOf { it.attempts ?: 0 }
+    /** Exact rate is unavailable if any eligible visit is missing. */
+    val checkout = if (missing == 0) ratio(hits.size * 100, attempts) else null
+    /** Match win rate, in percent. */
+    val winRate = ratio(form.count { it } * 100, form.size)
+    /** Counts for mutually exclusive scoring bands, with a separate maximum. */
+    val scores = (0..180 step 20).associate { start ->
+        (if (start == 180) "180" else "$start–${start + 19}") to
+            visits.count { it.visit.points in start..start + 19 }
+    }
+    /** Include short custom games as well as standard 501 finishes. */
+    val lengths = listOf(1..8, 9..9, 10..12, 13..15, 16..18, 19..21, 22..24, 25..27, 28..30, 31..Int.MAX_VALUE)
+        .associate { range ->
+            (when (range.first) { 9 -> "9"; 31 -> "31+"; else -> "${range.first}–${range.last}" }) to
+                wins.count { it.darts in range }
+        }
+    /** First three visits of each leg, never the first three of an entire match. */
+    val firstNine = legs.flatMap { it.samples.take(3) }.average3()
+
+    /** @param threshold Score at a visit boundary. @return Mean darts from first qualifying visit in won legs. */
+    private fun from(threshold: Int) = wins.mapNotNull { leg ->
+        leg.samples.dropWhile { it.before > threshold }.takeIf { it.isNotEmpty() }?.sumOf { it.visit.dartsThrown }
+    }.mean()
+
+    /** @return Metric groups shared by the dashboard and comparison columns. */
+    fun metrics(): Map<String, Map<String, Number?>> {
+        val points = visits.sumOf { it.visit.points }
+        val darts = visits.sumOf { it.visit.dartsThrown }
+        val zero = visits.count { it.visit.points == 0 }
+        val competitive = contests.flatMap { it.legs }
+        val duo = contests.filter { it.opponent != null }.flatMap { it.legs }
+        val sets = contests.filter { it.game.match.rules.legsPerSetToWin != null }
+        val setWins = sets.sumOf { it.game.awards.sets.getValue(it.id) }
+        val legForm = competitive.map { it.won }
+        val deciders = contests.filter { it.decider }
+        val mean = visits.map { it.visit.points }.mean()
+        val spread = mean?.let { sqrt(visits.sumOf { s -> val d = s.visit.points - it; d*d } / visits.size) }
+        return linkedMapOf(
+            "Overview" to linkedMapOf(
+                "3-dart average" to visits.average3(), "First 9" to firstNine,
+                "First 6" to legs.flatMap { it.samples.take(2) }.average3(),
+                "Checkout %" to checkout, "Win %" to winRate, "Games incl. solo" to games.size,
+                "Matches" to contests.size, "Wins" to form.count { it }, "Losses" to form.count { !it },
+                "Sets won" to setWins, "Sets lost" to sets.sumOf { it.game.awards.sets.values.sum() } - setWins,
+                "Current win streak" to form.takeLastWhile { it }.size,
+                "Best win streak" to form.runOf(true), "Longest losing streak" to form.runOf(false),
+                "Deciding leg %" to ratio(deciders.count { it.won } * 100, deciders.size)
+            ),
+            "Scoring" to linkedMapOf<String, Number?>(
+                "Points" to points, "Darts" to darts, "Visits" to visits.size,
+                "Single dart" to ratio(points, darts),
+                "Highest visit" to visits.maxOfOrNull { it.visit.points },
+                "Best match avg" to games.mapNotNull { g -> g.legs.flatMap { it.samples }.average3() }.maxOrNull(),
+                "Best leg avg" to legs.mapNotNull { it.samples.average3() }.maxOrNull(),
+                "Mean leg avg" to legs.mapNotNull { it.samples.average3() }.takeIf { it.isNotEmpty() }?.average(),
+                "Visit std. dev." to spread, "Under 40" to visits.count { it.visit.points < 40 },
+                "No score / bust" to zero, "Zero visits %" to ratio(zero * 100, visits.size),
+                "Confirmed busts" to visits.count { it.visit is Visit.Bust },
+                "Avg above 170" to visits.filter { it.before > 170 }.average3(),
+                "Avg 101–170" to visits.filter { it.before in 101..170 }.average3(),
+                "Avg 41–100" to visits.filter { it.before in 41..100 }.average3(),
+                "Avg 40 or below" to visits.filter { it.before <= 40 }.average3()
+            ).apply {
+                for (n in 60..180 step 20) {
+                    val count = visits.count { it.visit.points >= n }
+                    val label = if (n == 180) "180" else "$n+"
+                    put(label, count)
+                    put("$label %", ratio(count * 100, visits.size))
+                }
+            },
+            "Finishing" to linkedMapOf(
+                "Checkout %" to checkout, "Reported attempts" to attempts, "Doubles hit" to hits.size,
+                "Unknown visits" to missing, "Unknown targets" to hits.count { it.finishingDouble == null },
+                "First attempt wins" to hits.count { it.doubleAttempts == 1 },
+                "Highest checkout" to outs.maxOfOrNull { it.points }, "Average checkout" to outs.map { it.points }.mean(),
+                "100+ finishes" to outs.count { it.points >= 100 }, "120+ finishes" to outs.count { it.points >= 120 },
+                "140+ finishes" to outs.count { it.points >= 140 },
+                "1-dart finishes" to outs.count { it.dartsThrown == 1 },
+                "2-dart finishes" to outs.count { it.dartsThrown == 2 },
+                "3-dart finishes" to outs.count { it.dartsThrown == 3 },
+                "Darts from ≤170" to from(170), "Darts from ≤100" to from(100), "Darts from ≤40" to from(40)
+            ),
+            "Legs" to linkedMapOf(
+                "Legs played" to competitive.size, "Legs won" to legForm.count { it },
+                "Legs lost" to legForm.count { !it }, "Leg win %" to ratio(legForm.count { it } * 100, legForm.size),
+                "Best leg" to wins.minOfOrNull { it.darts }, "Worst leg" to wins.maxOfOrNull { it.darts },
+                "Darts per win" to wins.map { it.darts }.mean(), "Darts per leg" to legs.map { it.darts }.mean(),
+                "Opening win %" to ratio(competitive.count { it.started && it.won } * 100, competitive.count { it.started }),
+                "Second win %" to ratio(duo.count { !it.started && it.won } * 100, duo.count { !it.started }),
+                "Breaks" to duo.count { !it.started && it.won }, "Holds" to duo.count { it.started && it.won },
+                "Best leg streak" to legForm.runOf(true), "Left on loss" to competitive.filterNot { it.won }.map { it.left }.mean(),
+                "9 dart legs" to wins.count { it.darts == 9 }, "12 dart legs" to wins.count { it.darts == 12 },
+                "15 dart legs" to wins.count { it.darts == 15 }
+            )
+        )
+    }
+}

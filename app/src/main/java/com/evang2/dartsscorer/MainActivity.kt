@@ -5,6 +5,9 @@
 package com.evang2.dartsscorer
 
 import android.graphics.Color
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.evang2.dartsscorer.ui.stats.Dashboard
 import com.evang2.dartsscorer.ui.setup.*
 import com.evang2.dartsscorer.data.MatchRepository
 import android.os.Bundle
@@ -52,13 +55,18 @@ class MainActivity : ComponentActivity() {
                 val state by profiles.state.collectAsStateWithLifecycle()
                 val pending by setup.pending.collectAsStateWithLifecycle()
                 val form by setup.state.collectAsStateWithLifecycle()
-                if (form != null) SetupScreen(
+                var stats by rememberSaveable { mutableStateOf(false) }
+                if (stats) {
+                    val repo = remember { MatchRepository(DatabaseProvider.get(applicationContext).matchDao()) }
+                    Dashboard(state.players.orEmpty(), repo) { stats = false }
+                } else if (form != null) SetupScreen(
                     requireNotNull(form), state.players.orEmpty(), setup::edit, setup::start
                 ) else PlayersScreen(
                     state = state,
                     onEdit = profiles::edit,
                     onSave = profiles::save,
                     onRetry = profiles::reload,
+                    onStats = { stats = true },
                     onResume = if (pending.isEmpty()) null else setup::resume,
                     onMatch = { setup.edit(Setup()) }
                 )

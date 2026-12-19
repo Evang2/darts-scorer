@@ -18,6 +18,9 @@ import java.util.UUID
  * @param dao Room operations supplied by the application's database.
  */
 class MatchRepository(private val dao: MatchDao) {
+    /** @return Start timestamps and completed matches for local analysis. */
+    suspend fun history(): List<Pair<Long, Match>> = dao.history()
+
     /** Most recently played unfinished game first. Finished games remain available by ID. */
     val unfinishedIds: Flow<List<UUID>> = dao.unfinished().map { rows ->
         rows.map { UUID.fromString(it.id) }
@@ -77,10 +80,11 @@ class MatchSession internal constructor(private val dao: MatchDao, initial: Save
     val canRedo: Boolean get() = engine.canRedo
 
     /**
+     * @param missed Reported misses on an unsuccessful visit.
      * @param total Credited visit score. Zero is the one-tap No score or bust button.
      * @return Accepted visit, validation error or a request for checkout details.
      */
-    suspend fun submit(total: Int): Submission = edit { submit(total) }
+    suspend fun submit(total: Int, missed: Int? = null): Submission = edit { submit(total, missed) }
 
     /**
      * @param dartsThrown The dart that finished the leg.

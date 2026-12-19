@@ -18,6 +18,17 @@ data class SavedMatch(val match: Match, val revision: Long)
 /** The transaction methods own all changes to match history. */
 @Dao
 abstract class MatchDao {
+    /** @return Finished games in stable chronological order, excluding abandoned sessions. */
+    @Query("SELECT * FROM matches WHERE winnerId IS NOT NULL ORDER BY startedAt, rowid")
+    protected abstract suspend fun completed(): List<MatchEntity>
+
+    /** @return One consistent snapshot even if a finish is undone during the read. */
+    @Transaction
+    open suspend fun history(): List<Pair<Long, Match>> = completed().map { row ->
+        val id = row.id
+        row.startedAt to row.restore(roster(id), legs(id), turns(id), knownDarts(id))
+    }
+
     /** @return Unfinished matches, most recently edited first. */
     @Query("SELECT * FROM matches WHERE winnerId IS NULL ORDER BY updatedAt DESC, rowid DESC")
     abstract fun unfinished(): Flow<List<MatchEntity>>

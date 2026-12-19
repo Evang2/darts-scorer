@@ -38,6 +38,7 @@ private val colours = mapOf(
  * @param onEdit Change or dismiss the draft.
  * @param onSave Confirm the current draft.
  * @param onRetry Retry a failed database read.
+ * @param onStats Open player reports.
  * @param onResume Available only with unfinished games.
  * @param onMatch Open X01 setup with the current roster.
  */
@@ -48,7 +49,8 @@ fun PlayersScreen(
     onSave: () -> Unit,
     onRetry: () -> Unit,
     onMatch: () -> Unit = {},
-    onResume: (() -> Unit)? = null
+    onResume: (() -> Unit)? = null,
+    onStats: () -> Unit = {}
 ) {
     val palette = MaterialTheme.colorScheme
     val players = state.players
@@ -84,6 +86,9 @@ fun PlayersScreen(
             item {
                 Text("DARTS SCORER", color = palette.primary, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.labelLarge)
+                if (!players.isNullOrEmpty()) {
+                    OutlinedButton(onClick = onStats, modifier = Modifier.fillMaxWidth()) { Text("Statistics") }
+                }
                 Text("Players", Modifier.padding(top = 6.dp, bottom = 10.dp).semantics { heading() },
                     style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
             }

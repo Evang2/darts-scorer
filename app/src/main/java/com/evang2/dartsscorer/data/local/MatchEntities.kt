@@ -92,7 +92,7 @@ data class LegEntity(
  * @property kind Distinguishes confirmed busts, unknown zeros, scores and both finishes.
  * @property total Submitted points before cancelling a bust.
  * @property dartsThrown Count used for the player's average.
- * @property doubleAttempts Confirmed attempts including the hit, otherwise unknown.
+ * @property doubleAttempts Reported attempts including any hit. Null means unknown.
  */
 @Entity(
     tableName = "visits",

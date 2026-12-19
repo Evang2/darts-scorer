@@ -33,7 +33,7 @@ internal fun Leg.Turn.row(legId: String, index: Int): VisitEntity {
     return VisitEntity(
         legId, index, playerId.toString(), kind,
         (visit as? Visit.Bust)?.submittedTotal ?: visit.points,
-        visit.dartsThrown, (visit as? Visit.DoubleOut)?.doubleAttempts
+        visit.dartsThrown, (visit as? Visit.DoubleOut)?.doubleAttempts ?: missed
     )
 }
 
@@ -53,7 +53,7 @@ private fun VisitEntity.turn(last: DartEntity?): Leg.Turn {
         )
         else -> error("Unknown visit type: $kind")
     }
-    return Leg.Turn(UUID.fromString(playerId), visit)
+    return Leg.Turn(UUID.fromString(playerId), visit, if (visit is Visit.Checkout) null else doubleAttempts)
 }
 
 /**

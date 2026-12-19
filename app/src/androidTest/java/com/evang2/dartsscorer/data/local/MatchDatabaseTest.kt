@@ -233,4 +233,23 @@ class MatchDatabaseTest {
             assertTrue(running.submit(1) is Submission.Recorded)
         }
     }
+
+    /** Null from older visits must remain distinct from zero through undo, replay and reload. */
+    @Test
+    fun analyticsRoundTrip() = runBlocking {
+        withDb { db ->
+            val repo = MatchRepository(db.matchDao())
+            val game = repo.start(listOf(andrew), rules = X01Rules(40, length = 1))
+            game.submit(0, 3)
+            assertTrue(game.undo())
+            assertTrue(game.redo())
+            game.submit(20, 2)
+            assertTrue(repo.history().isEmpty())
+            game.finish(1, 1, Dart(10, 2))
+            val saved = repo.history().single().second
+            assertEquals(listOf(3, 2, null), saved.currentLeg.turns.map { it.missed })
+            assertTrue(game.undo())
+            assertTrue(repo.history().isEmpty())
+        }
+    }
 }

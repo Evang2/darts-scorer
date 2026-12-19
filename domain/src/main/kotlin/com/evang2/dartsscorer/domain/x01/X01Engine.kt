@@ -105,13 +105,16 @@ class X01Engine(initial: Match) {
     }
 
     /**
+     * @param missed Attempts on an unsuccessful visit. A win uses its own confirmation.
      * @param total Credited points for the visit. For double-in, include the opening
      * double and omit earlier throws. Pass 0 for the combined zero/bust button.
      * @return A recorded visit, a checkout prompt or an input error.
      */
-    fun submit(total: Int): Submission {
+    fun submit(total: Int, missed: Int? = null): Submission {
+        if (missed != null && missed !in 0..(checkoutOptions().maxOfOrNull { it.maxAttempts } ?: 0))
+            return Submission.Invalid("Too many attempts for this finish")
         val player = match.currentPlayer ?: return Submission.Invalid("The leg is over")
-        if (total == 0) return record(Visit.NoScoreOrBust)
+        if (total == 0) return record(Visit.NoScoreOrBust, missed)
         if (total !in Board.totals[3]) return Submission.Invalid("Impossible three-dart total")
         if (mustOpen(player) && Board.doubles.none { total - it in Board.totals[2] }) {
             return Submission.Invalid("Enter the points from the opening double onward")
@@ -119,13 +122,13 @@ class X01Engine(initial: Match) {
 
         val left = remaining(player) - total
         if (left < 0 || (left == 1 && match.rules.finish == X01Rule.DOUBLE)) {
-            return record(Visit.Bust(total))
+            return record(Visit.Bust(total), missed)
         }
-        if (left > 0) return record(Visit.Score(total))
+        if (left > 0) return record(Visit.Score(total), missed)
 
         // A reachable total may have no legal finish, for example 159 in double-out.
         val choices = checkoutOptions()
-        return if (choices.isEmpty()) record(Visit.Bust(total))
+        return if (choices.isEmpty()) record(Visit.Bust(total), missed)
         else Submission.NeedsCheckout(choices)
     }
 
@@ -200,11 +203,12 @@ class X01Engine(initial: Match) {
     }
 
     /**
+     * @param missed Optional count retained when undoing and replaying a turn.
      * @param visit Validated result of the active turn.
      * @return The accepted visit. A new play discards the old redo path.
      */
-    private fun record(visit: Visit): Submission.Recorded {
-        append(Leg.Turn(checkNotNull(match.currentPlayer).id, visit))
+    private fun record(visit: Visit, missed: Int? = null): Submission.Recorded {
+        append(Leg.Turn(checkNotNull(match.currentPlayer).id, visit, missed))
         undone.clear()
         return Submission.Recorded(visit)
     }

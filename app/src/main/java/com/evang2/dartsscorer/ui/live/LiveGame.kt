@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.*
 import java.util.Locale
 
 /**
+ * @property missed Optional misses for a visit that did not win.
  * @property digits Unsubmitted visit total.
  * @property choices Legal finishes while confirmation is open.
  * @property message Feedback for the latest command.
@@ -16,6 +17,7 @@ import java.util.Locale
  * @property redo Session history can be replayed.
  */
 data class Entry(
+    val missed: Int? = null,
     val digits: String = "",
     val choices: List<CheckoutOption> = emptyList(),
     val message: String = "",
@@ -51,8 +53,13 @@ class LiveGame(private val session: MatchSession, private val scope: CoroutineSc
             input.value = input.value.copy(digits = digits, message = "")
     }
 
+    /** @param count Null to clear the selection. Never assume a zero. */
+    fun misses(count: Int?) {
+        if (!input.value.busy) input.value = input.value.copy(missed = count)
+    }
+
     /** @param total Zero is the combined No Score / Bust shortcut. */
-    fun submit(total: Int) = runCommand { this.submit(total) }
+    fun submit(total: Int) = runCommand { this.submit(total, input.value.missed) }
 
     /** Close the prompt without recording anything. */
     fun cancel() {
