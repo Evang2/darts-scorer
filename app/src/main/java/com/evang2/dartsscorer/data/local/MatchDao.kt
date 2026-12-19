@@ -1,0 +1,190 @@
+/*
+ * Each accepted command is one transaction. Normal scoring appends one visit.
+ * Undo removes only the last turn and optionally the empty leg after it.
+ */
+package com.evang2.dartsscorer.data.local
+
+import androidx.room.*
+import com.evang2.dartsscorer.domain.model.*
+import com.evang2.dartsscorer.domain.x01.X01Engine
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * @property match One consistent match snapshot.
+ * @property revision Version read with the snapshot, used to reject stale writes.
+ */
+data class SavedMatch(val match: Match, val revision: Long)
+
+/** The transaction methods own all changes to match history. */
+@Dao
+abstract class MatchDao {
+    /** @return Unfinished matches, most recently edited first. */
+    @Query("SELECT * FROM matches WHERE winnerId IS NULL ORDER BY updatedAt DESC, rowid DESC")
+    abstract fun unfinished(): Flow<List<MatchEntity>>
+
+    /**
+     * @param id Match UUID.
+     * @return The matching header, including completed games.
+     */
+    @Query("SELECT * FROM matches WHERE id = :id")
+    protected abstract suspend fun header(id: String): MatchEntity?
+
+    /**
+     * @param id Match UUID.
+     * @return Roster ordered by seat, never by name.
+     */
+    @Query("SELECT * FROM match_players WHERE matchId = :id ORDER BY seat")
+    protected abstract suspend fun roster(id: String): List<MatchPlayerEntity>
+
+    /**
+     * @param id Match UUID.
+     * @return All legs in throwing order.
+     */
+    @Query("SELECT * FROM legs WHERE matchId = :id ORDER BY position")
+    protected abstract suspend fun legs(id: String): List<LegEntity>
+
+    /**
+     * @param id Match UUID.
+     * @return Visits in leg and turn order in one query.
+     */
+    @Query("""SELECT v.* FROM visits v JOIN legs l ON l.id = v.legId
+              WHERE l.matchId = :id ORDER BY l.position, v.position""")
+    protected abstract suspend fun turns(id: String): List<VisitEntity>
+
+    /**
+     * @param id Match UUID.
+     * @return Known hits only, including confirmed finishing doubles.
+     */
+    @Query("SELECT d.* FROM darts d JOIN legs l ON l.id = d.legId WHERE l.matchId = :id")
+    abstract suspend fun knownDarts(id: String): List<DartEntity>
+
+    /**
+     * @param id Match UUID.
+     * @return One consistent version or null if no such match exists.
+     */
+    @Transaction
+    open suspend fun load(id: String): SavedMatch? {
+        val row = header(id) ?: return null
+        return SavedMatch(row.restore(roster(id), legs(id), turns(id), knownDarts(id)), row.revision)
+    }
+
+    /** @param row New header. Duplicate match IDs must never overwrite history. */
+    @Insert
+    protected abstract suspend fun insertMatch(row: MatchEntity)
+
+    /** @param rows New profiles. Do not overwrite any existing profile from an older snapshot. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    protected abstract suspend fun ensureProfiles(rows: List<PlayerEntity>)
+
+    /** @param rows Player identities and display details at game start. */
+    @Insert
+    protected abstract suspend fun insertRoster(rows: List<MatchPlayerEntity>)
+
+    /** @param row New leg including the starter and set number. */
+    @Insert
+    protected abstract suspend fun insertLeg(row: LegEntity)
+
+    /** @param row Completed visit. */
+    @Insert
+    protected abstract suspend fun insertVisit(row: VisitEntity)
+
+    /** @param row One actually reported dart. */
+    @Insert
+    protected abstract suspend fun insertDart(row: DartEntity)
+
+    /**
+     * @param id UUID of the empty leg to remove when undo crosses a leg boundary.
+     * @return Number of empty legs removed, expected to equal one.
+     */
+    @Query("DELETE FROM legs WHERE id = :id AND NOT EXISTS (SELECT 1 FROM visits WHERE legId = :id)")
+    protected abstract suspend fun removeEmptyLeg(id: String): Int
+
+    /**
+     * @param id Leg UUID.
+     * @param position Turn being undone. Its known darts are removed by the foreign key.
+     * @return Number of visits removed, expected to be exactly one.
+     */
+    @Query("DELETE FROM visits WHERE legId = :id AND position = :position")
+    protected abstract suspend fun removeVisit(id: String, position: Int): Int
+
+    /**
+     * @param id Match to update.
+     * @param expected Revision the engine edited.
+     * @param winner Null when unfinished, including after undoing a match win.
+     * @param now Current time in Unix milliseconds.
+     * @return One on success, zero if another session already saved a newer revision.
+     */
+    @Query("""UPDATE matches SET updatedAt = :now, winnerId = :winner, revision = revision + 1
+              WHERE id = :id AND revision = :expected""")
+    protected abstract suspend fun advance(id: String, expected: Long, winner: String?, now: Long): Int
+
+    /**
+     * @param match Match containing a new empty leg.
+     * @param now Creation time in Unix milliseconds.
+     */
+    @Transaction
+    open suspend fun create(match: Match, now: Long) {
+        require(match.legs.size == 1 && match.currentLeg.turns.isEmpty())
+        val profiles = match.players.map { it.toEntity(now) }
+        ensureProfiles(profiles)
+        insertMatch(match.header(now))
+        insertRoster(profiles.mapIndexed { seat, row ->
+            MatchPlayerEntity(match.id.toString(), seat, row.id, row.name, row.nickname, row.avatarArgb)
+        })
+        insertLeg(match.lastLegRow())
+    }
+
+    /**
+     * @param before Last saved snapshot, including the expected revision.
+     * @param after Engine state after precisely one accepted command.
+     * @param now Save time in Unix milliseconds.
+     * @return New revision. Any failed write rolls back the complete edit.
+     */
+    @Transaction
+    open suspend fun commit(before: SavedMatch, after: Match, now: Long): Long {
+        val old = before.match
+        require(old.id == after.id && old.rules == after.rules && old.players == after.players)
+        val winner = X01Engine(after).standings.matchWinnerId?.toString()
+        check(advance(old.id.toString(), before.revision, winner, now) == 1) {
+            "The match changed elsewhere. Reload it before scoring again."
+        }
+
+        // A checkout followed by Next leg can be undone or redone in one step.
+        // Compare the last shared leg, even when the newer snapshot has one fewer leg.
+        val delta = after.legs.size - old.legs.size
+        require(delta in -1..1)
+        val shared = minOf(old.legs.lastIndex, after.legs.lastIndex)
+        val previous = old.legs[shared]
+        val current = after.legs[shared]
+        require(previous.id == current.id)
+        val legId = current.id.toString()
+        if (delta < 0) check(removeEmptyLeg(old.currentLeg.id.toString()) == 1)
+
+        when (current.turns.size - previous.turns.size) {
+            -1 -> check(removeVisit(legId, previous.turns.lastIndex) == 1)
+            0 -> check(delta == 1)
+            1 -> {
+                val turn = current.turns.last()
+                val position = current.turns.lastIndex
+                insertVisit(turn.row(legId, position))
+                val finish = turn.visit as? Visit.DoubleOut
+                finish?.finishingDouble?.let { dart ->
+                    insertDart(DartEntity(legId, position, finish.dartsThrown, dart.number, dart.multiplier))
+                }
+            }
+            else -> error("Expected one visit change")
+        }
+
+        if (delta > 0) {
+            require(after.currentLeg.turns.isEmpty())
+            insertLeg(after.lastLegRow())
+        }
+        return before.revision + 1
+    }
+}
+
+/** @return The newest leg using its original identity and position. */
+private fun Match.lastLegRow() = LegEntity(
+    currentLeg.id.toString(), id.toString(), legs.lastIndex,
+    currentLeg.setNumber, currentLeg.starterId.toString()
+)

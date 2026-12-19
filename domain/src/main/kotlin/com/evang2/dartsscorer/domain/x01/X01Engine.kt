@@ -46,6 +46,13 @@ class X01Engine(initial: Match) {
     /** Redo needs only removed turns. The match already contains the undo history. */
     private val undone = ArrayDeque<Undone>()
 
+    /**
+     * @return An independent engine for a proposed edit. Immutable match history
+     * is shared, but changing the new engine cannot alter this engine's redo stack.
+     * The storage layer can publish the edit only after the database commits.
+     */
+    fun fork(): X01Engine = X01Engine(match).also { it.undone.addAll(undone) }
+
     /** Whether the last accepted visit can be removed, even after starting another leg. */
     val canUndo: Boolean get() = match.legs.size > 1 || match.currentLeg.turns.isNotEmpty()
 
