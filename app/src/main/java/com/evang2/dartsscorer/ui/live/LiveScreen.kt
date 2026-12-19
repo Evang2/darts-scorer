@@ -35,7 +35,9 @@ fun LiveScreen(game: LiveGame, leave: () -> Unit) {
         value = null
         value = withContext(Dispatchers.Default) { engine.suggestions().firstOrNull()?.notation }
     }
-    val canFinish = remember(engine) { engine.checkoutOptions().isNotEmpty() }
+    val options = remember(engine) { engine.checkoutOptions() }
+    val canFinish = options.isNotEmpty()
+    val maxMisses = options.maxOfOrNull { it.maxAttempts } ?: 0
     BackHandler { if (free) leave() }
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(12.dp),
@@ -86,6 +88,15 @@ fun LiveScreen(game: LiveGame, leave: () -> Unit) {
                     Text(input.digits.ifEmpty { "—" }, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
                     Button({ input.digits.toIntOrNull()?.let(game::submit) }, enabled = free && input.digits.isNotEmpty()) {
                         Text("Submit")
+                    }
+                }
+                // Optional inline input keeps No Score / Bust a single tap.
+                if (maxMisses > 0) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Missed doubles", Modifier.padding(top = 12.dp))
+                        for (n in 0..maxMisses) FilterChip(input.missed == n,
+                            { game.misses(if (input.missed == n) null else n) },
+                            { Text("$n") }, enabled = free)
                     }
                 }
                 for (line in listOf("123", "456", "789", "←0C")) {

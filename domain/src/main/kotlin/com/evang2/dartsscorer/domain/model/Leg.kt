@@ -24,9 +24,14 @@ class Leg(
      * Links a visit to its owner without duplicating the profile.
      *
      * @property playerId Profile that submitted this visit.
+     * @property missed Optional unsuccessful checkout attempts. Zero means explicitly none.
      * @property visit Result accepted by the scoring engine.
      */
-    data class Turn(val playerId: UUID, val visit: Visit)
+    data class Turn(val playerId: UUID, val visit: Visit, val missed: Int? = null) {
+        init {
+            require(missed == null || (visit !is Visit.Checkout && missed in 0..3))
+        }
+    }
 
     /** Copy the input so later edits to the caller's list cannot rewrite history. */
     val turns: List<Turn> = buildList { addAll(turns) }
