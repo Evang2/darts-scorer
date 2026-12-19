@@ -5,6 +5,8 @@
 package com.evang2.dartsscorer
 
 import android.graphics.Color
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.evang2.dartsscorer.ui.settings.*
 import com.evang2.dartsscorer.backup.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,32 +54,51 @@ class MainActivity : ComponentActivity() {
     /** @param savedInstanceState State Android retained from a previous activity instance. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val bars = SystemBarStyle.dark(Color.TRANSPARENT)
-        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        val store = getSharedPreferences("preferences", MODE_PRIVATE)
         setContent {
-            DartsScorerTheme {
-                val state by profiles.state.collectAsStateWithLifecycle()
-                val pending by setup.pending.collectAsStateWithLifecycle()
-                val form by setup.state.collectAsStateWithLifecycle()
-                var stats by rememberSaveable { mutableStateOf(false) }
-                var storage by rememberSaveable { mutableStateOf(false) }
-                if (storage) {
-                    StorageScreen(this@MainActivity, state.players.orEmpty()) { storage = false }
-                } else if (stats) {
-                    val repo = remember { MatchRepository(DatabaseProvider.get(applicationContext).matchDao()) }
-                    Dashboard(state.players.orEmpty(), repo) { stats = false }
-                } else if (form != null) SetupScreen(
-                    requireNotNull(form), state.players.orEmpty(), setup::edit, setup::start
-                ) else PlayersScreen(
-                    state = state,
-                    onEdit = profiles::edit,
-                    onSave = profiles::save,
-                    onRetry = profiles::reload,
-                    onStorage = { storage = true },
-                    onStats = { stats = true },
-                    onResume = if (pending.isEmpty()) null else setup::resume,
-                    onMatch = { setup.edit(Setup()) }
-                )
+            var prefs by remember { mutableStateOf(store.options()) }
+            val save: (Preferences) -> Unit = { prefs = it; it.save(store) }
+            val dark = when (prefs.theme) {
+                ThemeMode.System -> isSystemInDarkTheme()
+                ThemeMode.Dark -> true
+                ThemeMode.Light -> false
+            }
+            DisposableEffect(dark) {
+                val bars = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+                    else SystemBarStyle.light(Color.TRANSPARENT, Color.DKGRAY)
+                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+                onDispose { }
+            }
+            CompositionLocalProvider(LocalOptions provides prefs) {
+                DartsScorerTheme(dark) {
+                    val state by profiles.state.collectAsStateWithLifecycle()
+                    val pending by setup.pending.collectAsStateWithLifecycle()
+                    val form by setup.state.collectAsStateWithLifecycle()
+                    var stats by rememberSaveable { mutableStateOf(false) }
+                    var storage by rememberSaveable { mutableStateOf(false) }
+                    var settings by rememberSaveable { mutableStateOf(false) }
+                    if (storage) {
+                        StorageScreen(this@MainActivity, state.players.orEmpty()) { storage = false }
+                    } else if (settings) {
+                        SettingsScreen(save, { storage = true }) { settings = false }
+                    } else if (stats) {
+                        val repo = remember { MatchRepository(DatabaseProvider.get(applicationContext).matchDao()) }
+                        Dashboard(state.players.orEmpty(), repo) { stats = false }
+                    } else if (form != null) SetupScreen(
+                        requireNotNull(form), state.players.orEmpty(), setup::edit, setup::start,
+                        saveRules = { save(prefs.copy(rules = it)) }
+                    ) else PlayersScreen(
+                        state = state,
+                        onEdit = profiles::edit,
+                        onSave = profiles::save,
+                        onRetry = profiles::reload,
+                        onSettings = { settings = true },
+                        onStorage = { storage = true },
+                        onStats = { stats = true },
+                        onResume = if (pending.isEmpty()) null else setup::resume,
+                        onMatch = { setup.edit(prefs.newGame()) }
+                    )
+                }
             }
         }
     }

@@ -18,10 +18,12 @@ import com.evang2.dartsscorer.domain.model.*
  * @param form Current match settings and save status.
  * @param roster Saved profiles.
  * @param edit Send a new draft or close setup with null.
+ * @param saveRules Remember valid rules for future games only.
  * @param start Persist the match using the latest roster.
  */
 @Composable
-fun SetupScreen(form: Setup, roster: List<Player>, edit: (Setup?) -> Unit, start: (List<Player>) -> Unit) {
+fun SetupScreen(form: Setup, roster: List<Player>, edit: (Setup?) -> Unit, start: (List<Player>) -> Unit,
+    saveRules: (X01Rules) -> Unit) {
     form.started?.let { game ->
         LiveScreen(game) { edit(null) }
         return
@@ -98,6 +100,11 @@ fun SetupScreen(form: Setup, roster: List<Player>, edit: (Setup?) -> Unit, start
             if (form.validated() == null) Text(
                 "Use 2–999 points and positive counts. Best of needs an odd number.",
                 color = MaterialTheme.colorScheme.error)
+            val defaults = com.evang2.dartsscorer.ui.settings.LocalOptions.current.rules
+            val valid = form.validated()
+            TextButton({ valid?.let(saveRules) }, enabled = !form.saving && valid != null && valid != defaults) {
+                Text(if (valid == defaults) "Current defaults" else "Save as defaults")
+            }
             if (form.failed) Text("Couldn’t save. Tap Start match to retry.", color = MaterialTheme.colorScheme.error)
             Button({ start(roster) }, Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 enabled = ready && !form.saving) { Text(if (form.saving) "Saving…" else "Start match") }

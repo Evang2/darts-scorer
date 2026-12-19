@@ -2,6 +2,7 @@
 package com.evang2.dartsscorer.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -16,8 +17,17 @@ private val Scoreboard = darkColorScheme(
     surfaceContainerHigh = Panel, outline = Color(0xFF92A79F)
 )
 
-/** @param content Screens that use the shared scoreboard palette. */
+/** Light surfaces use dark accents to keep active scores and controls readable. */
+private val Day = lightColorScheme(
+    primary = Color(0xFF993A1B), onPrimary = Color.White,
+    secondary = Color(0xFF00654C), onSecondary = Color.White,
+    background = Color(0xFFF7FAF6), surface = Color(0xFFF7FAF6),
+    surfaceVariant = Color(0xFFDCE9E1), onSurfaceVariant = Color(0xFF233F34),
+    surfaceContainerHigh = Color(0xFFE5EEE7)
+)
+
+/** @param dark Select the scoreboard or daylight palette. @param content Screens that use the shared scoreboard palette. */
 @Composable
-fun DartsScorerTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = Scoreboard, typography = Typography, content = content)
+fun DartsScorerTheme(dark: Boolean = true, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (dark) Scoreboard else Day, typography = Typography, content = content)
 }

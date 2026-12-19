@@ -35,7 +35,10 @@ suspend fun <T> Context.authorized(token: String, operation: (Drive) -> T): T = 
 /** @param token Short-lived token. Read inside the lock to avoid uploading an old queued snapshot. */
 suspend fun Context.uploadSnapshot(token: String) = driveLock.withLock {
     withContext(Dispatchers.IO) {
-        val bytes = encodeBackup(DatabaseProvider.get(this@uploadSnapshot).matchDao().snapshot())
+        val snapshot = DatabaseProvider.get(this@uploadSnapshot).matchDao().snapshot()
+        // A queued worker must never replace a backup after local data was cleared.
+        check(snapshot.players.isNotEmpty())
+        val bytes = encodeBackup(snapshot)
         authorized(token) { it.upload(bytes) }
         settings().edit().putLong("last", System.currentTimeMillis()).putString("status", "Backup saved").apply()
     }

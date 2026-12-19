@@ -38,6 +38,7 @@ private val colours = mapOf(
  * @param onEdit Change or dismiss the draft.
  * @param onSave Confirm the current draft.
  * @param onRetry Retry a failed database read.
+ * @param onSettings Change display, feedback and match defaults.
  * @param onStorage Open file and Drive controls even before adding a player.
  * @param onStats Open player reports.
  * @param onResume Available only with unfinished games.
@@ -52,7 +53,8 @@ fun PlayersScreen(
     onMatch: () -> Unit = {},
     onResume: (() -> Unit)? = null,
     onStats: () -> Unit = {},
-    onStorage: () -> Unit = {}
+    onStorage: () -> Unit = {},
+    onSettings: () -> Unit = {}
 ) {
     val palette = MaterialTheme.colorScheme
     val players = state.players
@@ -88,7 +90,10 @@ fun PlayersScreen(
             item {
                 Text("DARTS SCORER", color = palette.primary, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.labelLarge)
-                TextButton(onClick = onStorage) { Text("Storage & export") }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onStorage) { Text("Storage & export") }
+                    TextButton(onClick = onSettings) { Text("Settings") }
+                }
                 if (!players.isNullOrEmpty()) {
                     OutlinedButton(onClick = onStats, modifier = Modifier.fillMaxWidth()) { Text("Statistics") }
                 }
