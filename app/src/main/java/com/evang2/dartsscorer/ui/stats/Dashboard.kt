@@ -75,7 +75,7 @@ internal fun Pick(label: String, choices: List<String>, select: (Int) -> Unit) {
 
 /** @param date Selected local date. @param change Return a calendar date without converting through UTC. */
 @Composable
-private fun CalendarButton(date: LocalDate, change: (LocalDate) -> Unit) {
+internal fun CalendarButton(date: LocalDate, change: (LocalDate) -> Unit) {
     val context = LocalContext.current
     TextButton({
         DatePickerDialog(context, { _, y, m, d -> change(LocalDate.of(y, m + 1, d)) },

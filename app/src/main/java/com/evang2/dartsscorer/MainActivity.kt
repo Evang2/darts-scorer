@@ -5,6 +5,7 @@
 package com.evang2.dartsscorer
 
 import android.graphics.Color
+import com.evang2.dartsscorer.backup.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.evang2.dartsscorer.ui.stats.Dashboard
@@ -41,7 +42,10 @@ class MainActivity : ComponentActivity() {
     /** Retain the match form through rotation without sharing editor state. */
     private val setup by viewModels<SetupViewModel> {
         viewModelFactory {
-            initializer { SetupViewModel(MatchRepository(DatabaseProvider.get(applicationContext).matchDao())) }
+            initializer {
+                val app = applicationContext
+                SetupViewModel(MatchRepository(DatabaseProvider.get(app).matchDao())) { scheduleBackup(app) }
+            }
         }
     }
 
@@ -56,7 +60,10 @@ class MainActivity : ComponentActivity() {
                 val pending by setup.pending.collectAsStateWithLifecycle()
                 val form by setup.state.collectAsStateWithLifecycle()
                 var stats by rememberSaveable { mutableStateOf(false) }
-                if (stats) {
+                var storage by rememberSaveable { mutableStateOf(false) }
+                if (storage) {
+                    StorageScreen(this@MainActivity, state.players.orEmpty()) { storage = false }
+                } else if (stats) {
                     val repo = remember { MatchRepository(DatabaseProvider.get(applicationContext).matchDao()) }
                     Dashboard(state.players.orEmpty(), repo) { stats = false }
                 } else if (form != null) SetupScreen(
@@ -66,6 +73,7 @@ class MainActivity : ComponentActivity() {
                     onEdit = profiles::edit,
                     onSave = profiles::save,
                     onRetry = profiles::reload,
+                    onStorage = { storage = true },
                     onStats = { stats = true },
                     onResume = if (pending.isEmpty()) null else setup::resume,
                     onMatch = { setup.edit(Setup()) }
