@@ -45,3 +45,11 @@ captures/
 Thumbs.db
 
 *.log
+
+# Private release material and Google OAuth downloads
+*.p12
+*.pfx
+*.pem
+*.key
+*.idsig
+signing.properties

@@ -1,157 +1,87 @@
-<!--
-    Darts Scorer — Project documentation
-    Maintained alongside application development.
--->
+<!-- Project guide for contributors and release maintainers. -->
+# Darts Scorer
 
-# 🎯 Darts Scorer
+An offline X01 scoreboard for Android 8.0 and newer. Kotlin handles scoring and statistics in
+`:domain`. The `:app` module provides the Compose screens, Room database and optional Google Drive backups.
 
-A native Android darts scoring application built with Kotlin and
-Jetpack Compose, designed for casual matches, competitive play
-and long-term player performance tracking.
+## Play
 
-The application follows an offline-first architecture, with optional
-Google Drive integration for backup and restoration.
+Add up to eight players to a match in throwing order. Choose a starting score, straight or
+double entry and finish, and a format in legs or sets. Enter one total per visit.
 
-## Project Status
+- Tap **No Score / Bust** to credit zero immediately. The shortcut does not distinguish the two outcomes.
+- If a double was reachable, select the number of misses before submitting an unsuccessful visit.
+  Choose zero for no attempts. An unanswered count stays unknown.
+- For a double finish, enter the winning dart and attempts including the hit. The final target is optional.
+- **Resume latest match** reopens the most recently updated unfinished session.
 
-🚧 Currently in development — Initial project setup.
+## Statistics and data
 
-## Planned Features
+Reports use completed games grouped by local start date. Averages are weighted by darts thrown.
+First-nine and first-twelve windows reset per leg. The 170 and 100 averages include the visit
+that crosses the threshold. A missing attempt count suppresses the exact checkout percentage.
+Solo practice contributes to scoring and is excluded from competitive records.
 
-### Game Modes
+In **Storage & export**, save selected players and dates as CSV or PDF. Use JSON for recovery.
+A JSON file contains all players and games, including unfinished matches. The limit is 16 MiB.
+Keep it private. Restore previews the import, preserves local matches on ID collisions and
+uses the newest profile timestamp. Export a copy before testing a restore or changing signing keys.
 
-- X01 (301, 501, 701 and custom scores)
-- Configurable entry and checkout rules
-- Standard and Cut-Throat Cricket
-- Around the Clock
+## Build and test
 
-### Match Management
+Install Android SDK 37 and the build tools used in the workflow. Use JDK 21 to run Gradle.
+The domain toolchain uses JDK 11. Use the checked-in wrapper from the project root.
 
-- Support for up to 8 players
-- Persistent player profiles
-- Configurable legs and sets
-- Automatic starting player rotation
-- Match recovery and resumption
-- Undo and redo functionality
+```bash
+./gradlew :domain:test :app:testDebugUnitTest :app:assembleDebug
+# With a disposable emulator running
+./gradlew :app:connectedDebugAndroidTest
+```
 
-### Scoring
+GitHub Actions runs the unit tests on pushes and pull requests, compiles the instrumentation
+tests, and builds debug and unsigned release APKs. Run device tests separately.
+The downloadable CI debug APK uses a temporary signing identity and has Drive disabled.
 
-- Individual dart input
-- Three-dart visit input
-- Automatic bust detection
-- Intelligent checkout suggestions
-- Live scoring averages
-- Animated scoring announcements
-- Optional text-to-speech announcer
+## Optional Drive setup
 
-### Statistics
+Enable the Drive API in one Google Cloud project. Configure the consent screen and add test
+users when required. Request only `https://www.googleapis.com/auth/drive.file` for Drive.
+Register an Android OAuth client for `com.evang2.dartsscorer` and the SHA-1 of each installed
+signing certificate. Use `./gradlew :app:signingReport` for debug.
 
-- Match, leg and lifetime statistics
-- Three-dart and first-nine averages
-- Checkout and double accuracy
-- Scoring distribution
-- Segment heatmaps
-- Historical performance charts
-- Head-to-head records
-- Player leaderboards
+Create a Web application OAuth client in the same project. Put its **client ID** in the
+user-level file `~/.gradle/gradle.properties` and rebuild.
 
-### Data Management
+```properties
+DARTS_WEB_CLIENT_ID=replace-with-your-id.apps.googleusercontent.com
+```
 
-- Offline local database
-- JSON backup and restoration
-- CSV statistics export
-- Selective player export
-- Optional Google Drive integration
-- Automatic background backups
-- Conflict-aware data restoration
+The account picker uses this public ID. Google issues a temporary access token after consent.
+No API key or client secret is needed. Never commit passwords, tokens, OAuth downloads or keystores.
 
-## Technology Stack
+Make a manual backup before enabling automatic backups. Each upload replaces the app-managed
+`Darts App/DartsScorer.json`. Restore first on a new device. Backups are full snapshots, so
+multiple devices can overwrite each other's changes.
 
-| Technology | Purpose |
-|------------|---------|
-| Kotlin | Programming language |
-| Jetpack Compose | Declarative user interface |
-| Material 3 | Design system |
-| MVVM | Presentation architecture |
-| Room | Local database |
-| Hilt | Dependency injection |
-| Navigation Compose | Screen navigation |
-| Coroutines | Asynchronous operations |
-| StateFlow | Reactive UI state management |
-| WorkManager | Background tasks |
-| Google Drive API | Cloud backup and restoration |
-| JUnit | Unit testing |
-| GitHub Actions | Continuous integration |
+## Release checklist
 
-## Architecture
+1. Merge the reviewed gameplay and settings changes. Check CI and run the emulator tests above.
+2. Keep a separate local JSON backup. Increase the version code for subsequent releases.
+3. In Android Studio choose **Build → Generate Signed Bundle / APK**. Choose APK for direct
+   installation or Android App Bundle for Play. Use a private release keystore outside this
+   repository. Keep an encrypted backup of the key and its credentials.
+4. Verify the signed APK with Android SDK Build Tools.
 
-The application will follow a layered architecture with clear
-separation of responsibilities.
+```bash
+apksigner verify --verbose --print-certs /path/to/your-signed.apk
+```
 
-### Domain Layer
-
-- Game engines and scoring rules
-- Checkout calculations
-- Statistics calculations
-- Domain models
-- Business logic and use cases
-
-The domain layer will remain independent of Android frameworks,
-allowing business logic to be tested directly with JVM unit tests.
-
-### Data Layer
-
-- Room database and data access objects
-- Repository implementations
-- Data serialization
-- Import and export operations
-- Google Drive integration
-
-### Presentation Layer
-
-- Jetpack Compose screens
-- ViewModels
-- UI state management
-- Navigation
-- User interactions
-
-## Technical Requirements
-
-- Minimum Android version: Android 8.0 (API 26)
-- Native Android development
-- Full offline functionality
-- Optional internet connectivity for cloud backups
-
-## Development Roadmap
-
-- [ ] Project initialization
-- [ ] Core domain models
-- [ ] X01 scoring engine
-- [ ] Checkout calculator
-- [ ] Database implementation
-- [ ] Player profiles
-- [ ] Match configuration
-- [ ] Live scoring interface
-- [ ] Additional game modes
-- [ ] Statistics engine
-- [ ] Statistics dashboard
-- [ ] Local import and export
-- [ ] Google Drive integration
-- [ ] Automatic backups
-- [ ] Settings and accessibility
-- [ ] Continuous integration and release
-
-## Testing Strategy
-
-- Unit tests for scoring rules and game engines
-- Unit tests for statistical calculations
-- Database and migration tests
-- ViewModel tests
-- Compose UI tests
-- Backup and restoration tests
+5. Register the installed app's signing SHA-1 in the Android OAuth client configuration.
+   For Play distribution use the Play app signing certificate. Keep the debug client.
+6. Test on a separate device or emulator. Check offline scoring, a double-out, undo/redo,
+   restart and resume, statistics, JSON restore twice, and an authorized Drive round trip.
+   A differently signed release cannot update the debug installation in place.
 
 ## Author
 
-**Andreas Evangeliou**
-
-[GitHub](https://github.com/Evang2)
+[Andreas Evangeliou](https://github.com/Evang2)
