@@ -2,6 +2,8 @@
 package com.evang2.dartsscorer.ui.live
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.semantics.*
+import com.evang2.dartsscorer.ui.settings.LocalOptions
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -31,9 +33,10 @@ fun LiveScreen(game: LiveGame, leave: () -> Unit) {
     val free = !input.busy
     val palette = MaterialTheme.colorScheme
     // Route enumeration is independent of keypad input and must not block drawing.
-    val route by produceState<String?>(null, engine) {
+    val prefs = LocalOptions.current
+    val route by produceState<String?>(null, engine, prefs.routes) {
         value = null
-        value = withContext(Dispatchers.Default) { engine.suggestions().firstOrNull()?.notation }
+        if (prefs.routes) value = withContext(Dispatchers.Default) { engine.suggestions().firstOrNull()?.notation }
     }
     val options = remember(engine) { engine.checkoutOptions() }
     val canFinish = options.isNotEmpty()
@@ -62,7 +65,8 @@ fun LiveScreen(game: LiveGame, leave: () -> Unit) {
                                 color = if (active) palette.primary else palette.surfaceVariant) {
                                 Column(Modifier.padding(12.dp)) {
                                     Text(player.displayName, fontWeight = FontWeight.Bold)
-                                    Text(engine.remaining(player).toString(), style = MaterialTheme.typography.displayMedium,
+                                    val left = engine.remaining(player)
+                                    Text(left.toString(), Modifier.semantics { contentDescription = "${player.displayName}, $left remaining" }, style = MaterialTheme.typography.displayMedium,
                                         fontWeight = FontWeight.Black)
                                     Text("Legs ${standings.legs[player.id]}   Sets ${standings.sets[player.id]}")
                                     Text("Avg  ${average(visits)}")
@@ -73,7 +77,9 @@ fun LiveScreen(game: LiveGame, leave: () -> Unit) {
                     }
                 }
             }
-            if (input.message.isNotEmpty()) Text(input.message, color = palette.secondary)
+            VisitFeedback(game)
+            if (input.message.isNotEmpty() && (!prefs.motion || !input.message.endsWith("!") && input.message != "Bust"))
+                Text(input.message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = palette.secondary)
             if (winner != null) {
                 val over = standings.matchWinnerId != null
                 val unit = if (over) "match" else if (standings.setWinnerId != null) "set" else "leg"

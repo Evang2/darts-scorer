@@ -37,9 +37,15 @@ fun average(visits: List<Visit>): String {
 
 /**
  * @param session Authoritative match and persistent operations.
+ * @param finished Notify the optional backup scheduler after a saved win.
  * @param scope ViewModel lifetime keeps saves running across rotation.
  */
-class LiveGame(private val session: MatchSession, private val scope: CoroutineScope) {
+class LiveGame(private val session: MatchSession, private val scope: CoroutineScope, private val finished: () -> Unit = {}) {
+    /** Buffer a single commit event without replaying it on rotation. */
+    private val feedback = MutableSharedFlow<Cue>(extraBufferCapacity = 1)
+    /** Only the visible scoreboard listens for audio and haptics. */
+    val cues = feedback.asSharedFlow()
+
     /** Each new snapshot has already been saved. */
     val match = session.state
     /** Mutable input stays outside match history until submitted. */
@@ -90,7 +96,9 @@ class LiveGame(private val session: MatchSession, private val scope: CoroutineSc
         input.value = old.copy(busy = true, message = "")
         scope.launch {
             try {
-                input.value = when (val result = session.action()) {
+                val before = match.value
+                val result = session.action()
+                input.value = when (result) {
                     is Submission.NeedsCheckout -> old.copy(choices = result.options, message = "")
                     is Submission.Invalid -> old.copy(message = result.reason)
                     is Submission.Recorded -> Entry(message = when (val v = result.visit) {
@@ -99,6 +107,17 @@ class LiveGame(private val session: MatchSession, private val scope: CoroutineSc
                         else -> if (v.points >= 100) "${v.points}!" else ""
                     }, redo = session.canRedo)
                     else -> Entry(redo = session.canRedo)
+                }
+                if (result is Submission.Recorded) {
+                    feedback.tryEmit(result.visit.cue(before.currentPlayer?.displayName.orEmpty(),
+                        result.visit is Visit.Checkout && X01Engine(match.value).standings.matchWinnerId != null))
+                }
+                // A scheduling failure must never make the player re-enter a saved checkout.
+                if (before !== match.value && match.value.currentLeg.winnerId != null &&
+                    X01Engine(match.value).standings.matchWinnerId != null) {
+                    try { finished() } catch (_: Exception) {
+                        input.value = input.value.copy(message = "Match saved · backup scheduling failed")
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

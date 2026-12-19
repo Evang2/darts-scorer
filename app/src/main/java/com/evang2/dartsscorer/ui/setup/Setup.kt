@@ -60,8 +60,8 @@ data class Setup(
     }
 }
 
-/** @param matches Offline storage for new games. */
-class SetupViewModel(private val matches: MatchRepository) : ViewModel() {
+/** @param matches Offline sessions. @param finished Schedule optional backup after a win. */
+class SetupViewModel(private val matches: MatchRepository, private val finished: () -> Unit = {}) : ViewModel() {
     /** Null returns the user to the profile list. */
     private val current = MutableStateFlow<Setup?>(null)
     /** Read-only snapshot observed by the activity. */
@@ -78,7 +78,7 @@ class SetupViewModel(private val matches: MatchRepository) : ViewModel() {
         viewModelScope.launch {
             try {
                 val session = matches.resumeLatest()
-                current.value = session?.let { Setup(started = LiveGame(it, viewModelScope)) }
+                current.value = session?.let { Setup(started = LiveGame(it, viewModelScope, finished)) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -102,7 +102,7 @@ class SetupViewModel(private val matches: MatchRepository) : ViewModel() {
         viewModelScope.launch {
             try {
                 val session = matches.start(players, form.first, rules)
-                current.value = form.copy(started = LiveGame(session, viewModelScope), failed = false)
+                current.value = form.copy(started = LiveGame(session, viewModelScope, finished), failed = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

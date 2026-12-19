@@ -18,6 +18,46 @@ data class SavedMatch(val match: Match, val revision: Long)
 /** The transaction methods own all changes to match history. */
 @Dao
 abstract class MatchDao {
+    /** @return Every profile, including players with no games. */
+    @Query("SELECT * FROM players ORDER BY id")
+    protected abstract suspend fun profiles(): List<PlayerEntity>
+
+    /** @return All sessions in stable order so same-day games retain their sequence. */
+    @Query("SELECT * FROM matches ORDER BY startedAt, rowid")
+    protected abstract suspend fun allGames(): List<MatchEntity>
+
+    /** @return One coherent backup across all tables. */
+    @Transaction
+    open suspend fun snapshot(): Archive = Archive(profiles(), allGames().map { row ->
+        val id = row.id
+        GameRows(row, roster(id), legs(id), turns(id), knownDarts(id))
+    })
+
+    /** @param row A newer edit of an existing profile. Upsert preserves foreign keys. */
+    @Upsert
+    protected abstract suspend fun mergeProfile(row: PlayerEntity)
+
+    /** @param archive Validated source. @return Number of newly inserted matches. */
+    @Transaction
+    open suspend fun merge(archive: Archive): Int {
+        archive.validate()
+        val local = profiles().associateBy { it.id }
+        for (p in archive.players) {
+            if ((local[p.id]?.updatedAtMillis ?: -1L) < p.updatedAtMillis) mergeProfile(p)
+        }
+        var added = 0
+        for (rows in archive.games) {
+            // Never replace a local match. Divergent undo histories cannot safely be combined.
+            if (header(rows.header.id) != null) continue
+            insertMatch(rows.header)
+            insertRoster(rows.roster)
+            rows.legs.forEach { insertLeg(it) }
+            rows.visits.forEach { insertVisit(it) }
+            rows.darts.forEach { insertDart(it) }
+            added++
+        }
+        return added
+    }
     /** @return Finished games in stable chronological order, excluding abandoned sessions. */
     @Query("SELECT * FROM matches WHERE winnerId IS NOT NULL ORDER BY startedAt, rowid")
     protected abstract suspend fun completed(): List<MatchEntity>
