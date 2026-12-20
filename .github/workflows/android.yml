@@ -1,0 +1,54 @@
+# Build offline-capable APKs and test the app and domain without private signing material.
+name: Android CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # The domain uses Java 11. Gradle itself runs on the last JDK listed.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            11
+            21
+          cache: gradle
+      - name: Install Android 37
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0"
+      - name: Check both modules and build APKs
+        run: |
+          bash ./gradlew --no-daemon --stacktrace :domain:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+      - name: Save test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: |
+            app/build/reports/tests/
+            domain/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Save debug APK for smoke tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: x01-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7

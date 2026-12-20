@@ -4,7 +4,7 @@
  * This module contains the core business logic of the application:
  *
  * - Game models (Dart, Visit, Leg, Match)
- * - Game engines (X01, Cricket, Around the Clock)
+ * - X01 scoring engine and match rules
  * - Scoring and bust validation
  * - Checkout calculations
  * - Player statistics
