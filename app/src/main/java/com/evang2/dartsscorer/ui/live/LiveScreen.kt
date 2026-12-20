@@ -92,14 +92,14 @@ fun LiveScreen(game: LiveGame, leave: () -> Unit) {
                 Text(route ?: "Enter a three-dart total", color = palette.secondary)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(input.digits.ifEmpty { "—" }, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
-                    Button({ input.digits.toIntOrNull()?.let(game::submit) }, enabled = free && input.digits.isNotEmpty()) {
+                    Button({ input.digits.toIntOrNull()?.let(game::keypad) }, enabled = free && input.digits.isNotEmpty()) {
                         Text("Submit")
                     }
                 }
                 // Optional inline input keeps No Score / Bust a single tap.
                 if (maxMisses > 0) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Missed doubles", Modifier.padding(top = 12.dp))
+                        Text("Missed doubles before submit", Modifier.padding(top = 12.dp))
                         for (n in 0..maxMisses) FilterChip(input.missed == n,
                             { game.misses(if (input.missed == n) null else n) },
                             { Text("$n") }, enabled = free)
@@ -130,6 +130,21 @@ fun LiveScreen(game: LiveGame, leave: () -> Unit) {
                 }
             }
         }
+    }
+    if (input.pending != null) {
+        AlertDialog(onDismissRequest = game::cancel,
+            title = { Text("How many darts missed a finishing double?") },
+            text = {
+                Column {
+                    Text("Visit ${input.pending} · Choose 0 if you never aimed at a finishing double.")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (n in 0..maxMisses) OutlinedButton({ game.confirmMisses(n) },
+                            contentPadding = PaddingValues(8.dp)) { Text("$n") }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ game.confirmMisses(null) }) { Text("Skip · unknown") } },
+            dismissButton = { TextButton(game::cancel) { Text("Cancel") } })
     }
     if (input.choices.isNotEmpty()) FinishDialog(input, game)
 }

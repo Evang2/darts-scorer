@@ -18,6 +18,10 @@ import java.util.UUID
  * @param dao Room operations supplied by the application's database.
  */
 class MatchRepository(private val dao: MatchDao) {
+    /** @param leg Selected historical leg. @param position Original turn index. @param count Confirmed misses. */
+    suspend fun correct(leg: com.evang2.dartsscorer.domain.stats.LegLine, position: Int, count: Int) =
+        dao.correct(leg.game.match.id.toString(), leg.id.toString(), leg.leg.id.toString(), position, count)
+
     /** @return Start timestamps and completed matches for local analysis. */
     suspend fun history(): List<Pair<Long, Match>> = dao.history()
 

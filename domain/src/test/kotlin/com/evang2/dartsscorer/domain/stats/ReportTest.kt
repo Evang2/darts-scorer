@@ -46,6 +46,8 @@ class ReportTest {
         val r = report(x)
         assertNull(r.checkout)
         assertEquals(1, r.missing)
+        assertEquals(50.0, r.recordedRate)
+        assertEquals(2, r.visits.first().limit)
         assertTrue(r.doubles.isEmpty())
     }
 

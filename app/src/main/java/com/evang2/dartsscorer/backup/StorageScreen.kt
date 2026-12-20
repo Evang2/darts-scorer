@@ -2,6 +2,9 @@
 package com.evang2.dartsscorer.backup
 
 import android.app.Activity
+import androidx.credentials.exceptions.*
+import com.google.android.gms.common.api.ApiException
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import android.content.SharedPreferences
 import android.net.Uri
 import androidx.activity.compose.*
@@ -69,6 +72,23 @@ fun StorageScreen(host: Activity, players: List<Player>, leave: () -> Unit) {
                 message = block()
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (e: GetCredentialException) {
+                // Expose useful status codes without logging credentials or account details.
+                val code = Regex("""\b(10|16|12500|12501|28444)\b""").find(e.message.orEmpty())?.value
+                message = when {
+                    code == "10" || code == "28444" || code == "12500" ||
+                        e.message.orEmpty().contains("developer", ignoreCase = true) ->
+                        "Google configuration error. Verify the signed APK SHA-1, package and Web client ID in the same project."
+                    e is NoCredentialException -> "No eligible Google account. Try the other picker or check Play services."
+                    e is GetCredentialCancellationException -> "Sign-in cancelled. If you selected an account, check the release SHA-1 and Web client ID."
+                    e is GetCredentialProviderConfigurationException -> "Google credential provider unavailable. Check Google Play services."
+                    e is GetCredentialInterruptedException -> "Sign-in interrupted. Please try again."
+                    else -> "Google sign-in failed · ${e.javaClass.simpleName}"
+                } + (code?.let { " ($it)" } ?: "")
+            } catch (_: GoogleIdTokenParsingException) {
+                message = "Couldn’t read the Google credential. Try the other picker."
+            } catch (e: ApiException) {
+                message = "Google Play services error ${e.statusCode}. Check OAuth configuration and Drive access."
             } catch (e: DriveFailure) {
                 message = "Drive error ${e.status}. Check access and retry."
             } catch (_: java.io.IOException) {
@@ -191,12 +211,17 @@ fun StorageScreen(host: Activity, players: List<Player>, leave: () -> Unit) {
             if (BuildConfig.WEB_CLIENT_ID.isBlank()) {
                 Text("Optional. Configure the Google web client ID and rebuild to connect.")
             } else if (account == null) {
-                Button({ runAction {
-                    val email = chooseAccount(host)
-                    prefs.edit().putString("account", email).apply()
-                    account = email
-                    "Account selected. Tap Back up now or Restore from Drive to authorize."
-                } }, enabled = !busy) { Text("Sign in with Google") }
+                if (busy) Text("Waiting for Google…") else if (message.isNotBlank()) Text(message)
+                for (alternate in listOf(false, true)) {
+                    Button({ runAction {
+                        val email = chooseAccount(host, alternate)
+                        prefs.edit().putString("account", email).apply()
+                        account = email
+                        "Account selected. Tap Back up now or Restore from Drive to authorize."
+                    } }, enabled = !busy) {
+                        Text(if (alternate) "Try alternate account picker" else "Sign in with Google")
+                    }
+                }
             } else {
                 Text(account.orEmpty())
                 Text("Last Drive backup · " + if (last == 0L) "Never" else Date(last).toString())

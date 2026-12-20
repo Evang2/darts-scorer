@@ -18,14 +18,24 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-/** @param activity Foreground picker host. @return Selected Google account for Drive authorization. */
-suspend fun chooseAccount(activity: Activity): String {
-    val option = GetSignInWithGoogleOption.Builder(BuildConfig.WEB_CLIENT_ID).build()
+/**
+ * @param activity Foreground picker host.
+ * @param alternate Request all Google accounts through the Credential Manager bottom sheet.
+ * @return Selected account identifier for separate Drive authorization.
+ */
+suspend fun chooseAccount(activity: Activity, alternate: Boolean): String {
+    val client = BuildConfig.WEB_CLIENT_ID.trim()
+    require(client.endsWith(".apps.googleusercontent.com"))
+    val option: CredentialOption = if (alternate) {
+        GetGoogleIdOption.Builder().setServerClientId(client)
+            .setFilterByAuthorizedAccounts(false).setAutoSelectEnabled(false).build()
+    } else GetSignInWithGoogleOption.Builder(client).build()
     val result = CredentialManager.create(activity).getCredential(
         activity, GetCredentialRequest.Builder().addCredentialOption(option).build()
     )
     val credential = result.credential as CustomCredential
-    require(credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
+    require(credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL ||
+        credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_SIWG_CREDENTIAL)
     return GoogleIdTokenCredential.createFrom(credential.data).id
 }
 
