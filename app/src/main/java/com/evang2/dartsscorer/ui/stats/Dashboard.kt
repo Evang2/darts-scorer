@@ -29,6 +29,9 @@ fun Dashboard(players: List<Player>, repo: MatchRepository, leave: () -> Unit) {
     BackHandler(onBack = leave)
     var retry by remember { mutableStateOf(0) }
     var data by remember { mutableStateOf<Map<UUID, List<Result>>?>(null) }
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(repo, retry) {
         failed = false
@@ -49,7 +52,26 @@ fun Dashboard(players: List<Player>, repo: MatchRepository, leave: () -> Unit) {
             when {
                 failed -> Button({ retry++ }) { Text("History unavailable · Retry") }
                 data == null || players.isEmpty() -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                else -> Explorer(players, data.orEmpty())
+                else -> {
+                    if (notice.isNotEmpty()) Text(notice)
+                    Explorer(players, data.orEmpty()) { leg, position, count ->
+                        if (!saving) {
+                            saving = true
+                            notice = "Saving…"
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { repo.correct(leg, position, count) }
+                                    notice = "Misses saved · backup again to update Drive."
+                                    retry++
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    notice = "Couldn’t save. Reopen Statistics and try again."
+                                } finally { saving = false }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -87,9 +109,9 @@ internal fun CalendarButton(date: LocalDate, change: (LocalDate) -> Unit) {
 internal fun Result.title() = "${game.date} · ${game.match.rules.startingScore} · " +
     game.match.players.joinToString(" / ") { it.displayName } + " · ${game.match.id.toString().take(5)}"
 
-/** @param players Saved profiles. @param data Chronological reports grouped by player ID. */
+/** @param players Saved profiles. @param data Chronological reports grouped by player ID. @param repair Persist one missing count. */
 @Composable
-private fun Explorer(players: List<Player>, data: Map<UUID, List<Result>>) {
+private fun Explorer(players: List<Player>, data: Map<UUID, List<Result>>, repair: (LegLine, Int, Int) -> Unit) {
     var id by remember { mutableStateOf(players.first().id) }
     val player = players.find { it.id == id } ?: players.first()
     val names = players.mapIndexed { i, p -> "${i + 1} · ${p.displayName} (${p.name})" }
@@ -185,7 +207,7 @@ private fun Explorer(players: List<Player>, data: Map<UUID, List<Result>>) {
             Text("No completed games here. Try Lifetime or change the filters.")
         } else when (tab) {
             "Leaderboard" -> Ranking(players, selected)
-            "History" -> History(now)
+            "History" -> History(now, repair)
             "Charts" -> Charts(now)
             else -> Measures(tab, now, previous)
         }

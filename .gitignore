@@ -53,3 +53,6 @@ Thumbs.db
 *.key
 *.idsig
 signing.properties
+
+# Generated release artifacts
+/app/release/

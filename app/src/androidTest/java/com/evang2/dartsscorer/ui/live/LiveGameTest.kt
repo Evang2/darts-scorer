@@ -60,4 +60,29 @@ class LiveGameTest {
             db.close()
         }
     }
+
+    /** A normal failed checkout waits for the user's count, while the zero shortcut stays immediate. */
+    @Test fun missedPrompt() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), DartsDatabase::class.java).build()
+        try {
+            val repo = MatchRepository(db.matchDao())
+            val session = repo.start(listOf(Player("Andrew")), rules = X01Rules(40, length = 1))
+            val game = LiveGame(session, this)
+            game.submit(0)
+            game.ready()
+            assertNull(game.entry.value.pending)
+            game.keypad(20)
+            assertEquals(20, game.entry.value.pending)
+            assertEquals(1, game.match.value.currentLeg.turns.size)
+            game.cancel()
+            game.keypad(20)
+            game.confirmMisses(2)
+            game.ready()
+            assertEquals(2, game.match.value.currentLeg.turns.last().missed)
+            game.keypad(20)
+            game.ready()
+            assertTrue(game.entry.value.choices.isNotEmpty())
+            assertNull(game.entry.value.pending)
+        } finally { db.close() }
+    }
 }

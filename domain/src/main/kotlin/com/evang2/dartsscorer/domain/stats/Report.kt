@@ -46,8 +46,10 @@ class Report(val games: List<Result>) {
     val missing = visits.count { it.attempts == null }
     /** Includes reported attempts on winning and unsuccessful visits. */
     val attempts = visits.sumOf { it.attempts ?: 0 }
+    /** Partial result for explicitly reported visits only. Keep the exact rate separate. */
+    val recordedRate = ratio(hits.size * 100, attempts)
     /** Exact rate is unavailable if any eligible visit is missing. */
-    val checkout = if (missing == 0) ratio(hits.size * 100, attempts) else null
+    val checkout = if (missing == 0) recordedRate else null
     /** Match win rate, in percent. */
     val winRate = ratio(form.count { it } * 100, form.size)
     /** Counts for mutually exclusive scoring bands, with a separate maximum. */

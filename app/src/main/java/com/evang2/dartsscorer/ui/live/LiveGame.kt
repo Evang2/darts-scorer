@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.*
 import java.util.Locale
 
 /**
+ * @property pending Uncommitted keypad score awaiting the missed double count.
  * @property missed Optional misses for a visit that did not win.
  * @property digits Unsubmitted visit total.
  * @property choices Legal finishes while confirmation is open.
@@ -17,6 +18,7 @@ import java.util.Locale
  * @property redo Session history can be replayed.
  */
 data class Entry(
+    val pending: Int? = null,
     val missed: Int? = null,
     val digits: String = "",
     val choices: List<CheckoutOption> = emptyList(),
@@ -64,12 +66,32 @@ class LiveGame(private val session: MatchSession, private val scope: CoroutineSc
         if (!input.value.busy) input.value = input.value.copy(missed = count)
     }
 
+    /** @param total Keypad total. Preview the outcome before advancing the turn in Room. */
+    fun keypad(total: Int) {
+        val old = input.value
+        if (old.busy) return
+        val preview = X01Engine(match.value)
+        if (old.missed == null && preview.checkoutOptions().any { it.maxAttempts > 0 } &&
+            preview.submit(total) is Submission.Recorded) {
+            input.value = old.copy(pending = total, message = "")
+        } else submit(total)
+    }
+
+    /** @param count Confirmed misses or null if the player chooses to skip. */
+    fun confirmMisses(count: Int?) {
+        val old = input.value
+        val total = old.pending ?: return
+        if (old.busy) return
+        input.value = old.copy(pending = null, missed = count)
+        submit(total)
+    }
+
     /** @param total Zero is the combined No Score / Bust shortcut. */
     fun submit(total: Int) = runCommand { this.submit(total, input.value.missed) }
 
     /** Close the prompt without recording anything. */
     fun cancel() {
-        if (!input.value.busy) input.value = input.value.copy(choices = emptyList())
+        if (!input.value.busy) input.value = input.value.copy(choices = emptyList(), pending = null)
     }
 
     /**

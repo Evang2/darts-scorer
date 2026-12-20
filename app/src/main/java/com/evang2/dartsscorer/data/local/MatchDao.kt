@@ -18,6 +18,33 @@ data class SavedMatch(val match: Match, val revision: Long)
 /** The transaction methods own all changes to match history. */
 @Dao
 abstract class MatchDao {
+    /** Fill only an unreported non-winner. Both player and leg are required for shared games. */
+    @Query("""UPDATE visits SET doubleAttempts = :count
+        WHERE legId = :leg AND position = :position AND playerId = :player
+        AND doubleAttempts IS NULL AND kind IN ('score','zero','bust')""")
+    protected abstract suspend fun fill(leg: String, position: Int, player: String, count: Int): Int
+
+    /**
+     * @param matchId Completed game to correct.
+     * @param playerId Owner of the visit.
+     * @param legId Stable leg ID.
+     * @param position Turn index across the whole roster.
+     * @param count Explicit missed attempts, including a confirmed zero.
+     */
+    @Transaction
+    open suspend fun correct(matchId: String, playerId: String, legId: String, position: Int, count: Int) {
+        val row = requireNotNull(header(matchId))
+        require(row.winnerId != null)
+        val match = requireNotNull(load(matchId)).match
+        val player = match.players.first { it.id.toString() == playerId }
+        val game = com.evang2.dartsscorer.domain.stats.Game(java.time.LocalDate.now(), match)
+        val leg = com.evang2.dartsscorer.domain.stats.Result(game, player.id).legs.first { it.leg.id.toString() == legId }
+        val visit = leg.samples.first { it.position == position }
+        require(visit.attempts == null && count in 0..visit.limit)
+        check(fill(legId, position, playerId, count) == 1)
+        check(advance(matchId, row.revision, row.winnerId, System.currentTimeMillis()) == 1)
+    }
+
     /** @return Every profile, including players with no games. */
     @Query("SELECT * FROM players ORDER BY id")
     protected abstract suspend fun profiles(): List<PlayerEntity>

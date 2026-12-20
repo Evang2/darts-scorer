@@ -76,9 +76,11 @@ class Game(val date: LocalDate, val match: Match) {
 /**
  * @property turn Original visit including optional missed doubles.
  * @property before Remaining points at the beginning of the turn.
+ * @property position Original index including other players, used to identify the stored visit.
+ * @property limit Maximum double attempts at this score.
  * @property attempts Null means unreported on a possible checkout.
  */
-class Sample(val turn: Leg.Turn, val before: Int, val attempts: Int?) {
+class Sample(val turn: Leg.Turn, val before: Int, val attempts: Int?, val position: Int, val limit: Int) {
     /** The engine already gives busts zero credit. */
     val visit = turn.visit
 }
@@ -98,14 +100,16 @@ class LegLine(val game: Game, val leg: Leg, val id: UUID, val index: Int) {
     val samples = buildList {
         var left = game.match.rules.startingScore
         var unopened = game.match.rules.entry == X01Rule.DOUBLE
-        for (turn in leg.turns.filter { it.playerId == id }) {
+        for ((position, turn) in leg.turns.withIndex()) {
+            if (turn.playerId != id) continue
+            val limit = game.limit(left, unopened)
             val visit = turn.visit
             val attempts = when {
                 visit is Visit.DoubleOut -> visit.doubleAttempts
-                game.limit(left, unopened) == 0 -> 0
+                limit == 0 -> 0
                 else -> turn.missed
             }
-            add(Sample(turn, left, attempts))
+            add(Sample(turn, left, attempts, position, limit))
             left -= visit.points
             if (visit != Visit.NoScoreOrBust) unopened = false
         }

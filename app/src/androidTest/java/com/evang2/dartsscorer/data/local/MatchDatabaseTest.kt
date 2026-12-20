@@ -252,4 +252,26 @@ class MatchDatabaseTest {
             assertTrue(repo.history().isEmpty())
         }
     }
+
+    /** Unknown attempts belong to the selected player even when an opponent started. */
+    @Test fun recoverMisses() = runBlocking {
+        withDb { db ->
+            val repo = MatchRepository(db.matchDao())
+            val session = repo.start(pair, alex.id, X01Rules(40, length = 1))
+            session.submit(0)
+            session.submit(20)
+            session.submit(0)
+            session.finish(1, 1, Dart(10, 2))
+            val rows = com.evang2.dartsscorer.domain.stats.timelines(repo.history(), java.time.ZoneOffset.UTC)
+            val leg = rows.getValue(andrew.id).single().legs.single()
+            assertEquals(1, leg.samples.first().position)
+            assertTrue(runCatching { repo.correct(leg, 1, 4) }.isFailure)
+            repo.correct(leg, 1, 2)
+            assertTrue(runCatching { repo.correct(leg, 1, 0) }.isFailure)
+            val updated = com.evang2.dartsscorer.domain.stats.timelines(repo.history(), java.time.ZoneOffset.UTC)
+            val report = com.evang2.dartsscorer.domain.stats.Report(updated.getValue(andrew.id))
+            assertEquals(100.0 / 3, report.checkout!!, .0001)
+            assertEquals(2, com.evang2.dartsscorer.domain.stats.Report(updated.getValue(alex.id)).missing)
+        }
+    }
 }

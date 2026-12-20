@@ -4,6 +4,8 @@ package com.evang2.dartsscorer.ui.stats
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
@@ -60,7 +62,7 @@ internal fun Measures(tab: String, now: Report, previous: Report) {
         }
         val change = if (diff == null) "—" else (if (diff > 0) "+" else "") +
             (if (value is Int && b is Int) diff.toInt().toString() else diff.fmt())
-        Line(label, value.fmt(), if (comparing) b.fmt() else "", if (comparing) change else "", ink)
+        Line(if (label == "Checkout %" && now.missing > 0) "Checkout % (exact)" else label, value.fmt(), if (comparing) b.fmt() else "", if (comparing) change else "", ink)
         if (showAverages && label == now.averages.keys.last()) {
             HorizontalDivider()
             Text("Opening averages reset each leg. Target averages include the visit that reaches or passes the target.",
@@ -68,7 +70,11 @@ internal fun Measures(tab: String, now: Report, previous: Report) {
             Text(tab, style = MaterialTheme.typography.titleLarge)
         }
     }
-    if (now.missing > 0) Text("Checkout rate unavailable · ${now.missing} visits with unknown attempts.", color = palette.primary)
+    if (now.missing > 0 && tab in listOf("Overview", "Finishing")) {
+        Text("Recorded visits only · ${now.hits.size} hits / ${now.attempts} attempts" +
+            (now.recordedRate?.let { " · ${it.fmt()}%" } ?: ""))
+        Text("Unknown visits · ${now.missing}. Open History to add missing attempts.", color = palette.primary)
+    }
     if (comparing) Text("Rate changes are percentage points.")
     if (tab == "Overview") {
         for (n in listOf(5, 10)) Text("Last $n   " + now.form.takeLast(n).joinToString("  ") { if (it) "W" else "L" }.ifEmpty { "—" })
@@ -103,9 +109,34 @@ internal fun Ranking(players: List<Player>, selected: Map<UUID, List<Result>>) {
         Line(player.displayName, report.visits.average3().fmt(), report.winRate.fmt(), report.checkout.fmt())
 }
 
-/** @param report Chronological results. Expand a single match to avoid rendering every historical visit. */
+/** @param report Chronological results. @param repair Save a confirmed count for the selected player. */
 @Composable
-internal fun History(report: Report) {
+internal fun History(report: Report, repair: (LegLine, Int, Int) -> Unit) {
+    var correction by remember(report) { mutableStateOf<Pair<LegLine, Sample>?>(null) }
+    if (report.missing > 0) {
+        val leg = report.legs.last { l -> l.samples.any { it.attempts == null } }
+        val visit = leg.samples.first { it.attempts == null }
+        Text("Missing double attempts · ${report.missing}")
+        Button({ correction = leg to visit }) { Text("Review missing visit") }
+    }
+    correction?.let { (leg, visit) ->
+        var count by remember { mutableStateOf<Int?>(null) }
+        AlertDialog(onDismissRequest = { correction = null }, title = { Text("Missed doubles") },
+            text = {
+                Column {
+                    Text("${leg.game.date} · Leg ${leg.index} · Turn ${visit.position + 1}")
+                    Text(leg.game.match.players.joinToString(" / ") { it.displayName })
+                    Text("${leg.game.match.players.first { it.id == leg.id }.displayName} · ${visit.before} left · ${visit.visit.points} scored")
+                    Text("Select 0 only if you aimed at no finishing doubles. Leave unknown if unsure.")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (n in 0..visit.limit) FilterChip(count == n, { count = n }, { Text("$n") })
+                    }
+                }
+            },
+            confirmButton = { Button({ count?.let { repair(leg, visit.position, it) }; correction = null },
+                enabled = count != null) { Text("Save") } },
+            dismissButton = { TextButton({ correction = null }) { Text("Cancel") } })
+    }
     var page by remember(report) { mutableStateOf(0) }
     var expanded by remember(report, page) { mutableStateOf<UUID?>(null) }
     Row {
@@ -125,7 +156,7 @@ internal fun History(report: Report) {
                 Text("Set ${leg.leg.setNumber} · Leg ${leg.index} · " + if (leg.won) "Won" else "Lost",
                     color = MaterialTheme.colorScheme.secondary)
                 Text("${leg.darts} darts · ${leg.samples.average3().fmt()} avg · ${leg.left} left")
-                for (turn in leg.leg.turns) {
+                for ((position, turn) in leg.leg.turns.withIndex()) {
                     val p = match.players.first { it.id == turn.playerId }
                     val v = turn.visit
                     val detail = when (v) {
@@ -134,6 +165,9 @@ internal fun History(report: Report) {
                         else -> turn.missed?.let { " · $it misses" }.orEmpty()
                     }
                     Text("${p.displayName}  ${v.points} · ${v.dartsThrown} darts$detail")
+                    leg.samples.find { it.position == position && it.attempts == null }?.let { visit ->
+                        TextButton({ correction = leg to visit }) { Text("Add missed doubles") }
+                    }
                 }
                 HorizontalDivider()
             }

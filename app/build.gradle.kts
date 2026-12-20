@@ -24,8 +24,8 @@ android {
         applicationId = "com.evang2.dartsscorer"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,8 +33,9 @@ android {
     buildTypes {
         release {
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                // Keep Kotlin classes in their original packages while verifying the
+                // WorkManager startup crash seen with scoped R8 optimization in 1.0.
+                enable = false
             }
         }
     }
