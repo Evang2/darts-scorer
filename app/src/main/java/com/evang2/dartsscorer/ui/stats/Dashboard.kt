@@ -32,11 +32,14 @@ fun Dashboard(players: List<Player>, repo: MatchRepository, leave: () -> Unit) {
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
+    var excluded by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(repo, retry) {
         failed = false
         try {
-            data = withContext(Dispatchers.IO) { timelines(repo.history(), ZoneId.systemDefault()) }
+            val read = repo.readHistory()
+            excluded = read.unreadable.size
+            data = withContext(Dispatchers.IO) { timelines(read.games, ZoneId.systemDefault()) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -53,6 +56,7 @@ fun Dashboard(players: List<Player>, repo: MatchRepository, leave: () -> Unit) {
                 failed -> Button({ retry++ }) { Text("History unavailable · Retry") }
                 data == null || players.isEmpty() -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 else -> {
+                    if (excluded > 0) Text("$excluded unreadable games excluded · check All Matches")
                     if (notice.isNotEmpty()) Text(notice)
                     Explorer(players, data.orEmpty()) { leg, position, count ->
                         if (!saving) {
@@ -127,8 +131,7 @@ private fun Explorer(players: List<Player>, data: Map<UUID, List<Result>>, repai
     val pool = remember(data, score, opponent, player.id) {
         data.mapValues { (_, rows) -> rows.filter { r ->
             (score == null || score == r.game.match.rules.startingScore) &&
-                (opponent == null || r.opponent?.id == opponent ||
-                    (r.id == opponent && r.opponent?.id == player.id))
+                (opponent == null || r.game.includesBoth(player.id, opponent))
         } }
     }
     val list = pool[player.id].orEmpty()
@@ -158,8 +161,8 @@ private fun Explorer(players: List<Player>, data: Map<UUID, List<Result>>, repai
             Pick(score?.toString() ?: "All scores", listOf("All scores") + scores.map { it.toString() }) {
                 score = scores.getOrNull(it - 1)
             }
-            Pick(others.find { it.id == opponent }?.let { "vs ${it.displayName}" } ?: "All opponents",
-                listOf("All opponents") + others.map { it.displayName }) {
+            Pick(others.find { it.id == opponent }?.let { "With ${it.displayName}" } ?: "All participants",
+                listOf("All participants") + others.map { it.displayName }) {
                 opponent = others.getOrNull(it - 1)?.id
             }
         }

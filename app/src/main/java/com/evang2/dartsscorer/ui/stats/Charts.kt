@@ -70,11 +70,15 @@ internal fun DoubleBoard(report: Report) {
 /** @param report Selected player and date range. Trend points follow match start order. */
 @Composable
 internal fun Charts(report: Report) {
-    val kinds = report.averages.keys.toList() + listOf("First 9 vs average", "Rolling 10", "Checkout %", "Win %",
+    val kinds = report.averages.keys.toList() + listOf("First 9 vs average", "Rolling 10", "Checkout %", "Double %", "Win %",
         "100+ / 140+ / 180", "Personal best", "By leg", "Scores", "Leg lengths", "Doubles",
         "Opponents", "Wins & losses", "Activity")
     var kind by remember { mutableStateOf(kinds.first()) }
     Pick(kind, kinds) { kind = kinds[it] }
+    if (kind == "Checkout %" || kind == "Double %") {
+        Coverage("Selection", report)
+        if (report.missing > 0) Text("Trend uses recorded attempts only. Gaps indicate no reported attempts.")
+    }
     when (kind) {
         "Scores" -> Bars(report.scores)
         "Leg lengths" -> Bars(report.lengths)
@@ -114,7 +118,8 @@ private fun Trend(report: Report, kind: String) {
         val avg = singles.map { it.visits.average3() }
         when (kind) {
             "First 9 vs average" -> listOf(singles.map { it.firstNine }, avg)
-            "Checkout %" -> listOf(singles.map { it.checkout })
+            "Checkout %" -> listOf(singles.map { it.recordedCheckout })
+            "Double %" -> listOf(singles.map { it.recordedDouble })
             "Win %" -> {
                 var won = 0
                 var played = 0

@@ -46,10 +46,19 @@ class Report(val games: List<Result>) {
     val missing = visits.count { it.attempts == null }
     /** Includes reported attempts on winning and unsuccessful visits. */
     val attempts = visits.sumOf { it.attempts ?: 0 }
-    /** Partial result for explicitly reported visits only. Keep the exact rate separate. */
-    val recordedRate = ratio(hits.size * 100, attempts)
-    /** Exact rate is unavailable if any eligible visit is missing. */
-    val checkout = if (missing == 0) recordedRate else null
+    /** Pool raw counts across the selected player's wins and losses. */
+    val attemptVisits = visits.count { (it.attempts ?: 0) > 0 }
+    val recordedCheckout = ratio(hits.size * 100.0, attemptVisits)
+    val recordedDouble = ratio(hits.size * 100.0, attempts)
+    val checkout = recordedCheckout.takeIf { missing == 0 }
+    val doubleRate = recordedDouble.takeIf { missing == 0 }
+
+    fun finishingMetrics(): Map<String, Number?> = linkedMapOf(
+        "Checkout %" to checkout, "Double %" to doubleRate, "Attempt visits" to attemptVisits,
+        "Reported attempts" to attempts, "Doubles hit" to hits.size, "Unknown visits" to missing,
+        "Checkout % (recorded only)" to recordedCheckout, "Double % (recorded only)" to recordedDouble
+    )
+
     /** Match win rate, in percent. */
     val winRate = ratio(form.count { it } * 100, form.size)
     /** Counts for mutually exclusive scoring bands, with a separate maximum. */
@@ -105,7 +114,7 @@ class Report(val games: List<Result>) {
         return linkedMapOf(
             "Overview" to (averages + linkedMapOf<String, Number?>(
                 "First 6" to legs.flatMap { it.samples.take(2) }.average3(),
-                "Checkout %" to checkout, "Win %" to winRate, "Games incl. solo" to games.size,
+                "Checkout %" to checkout, "Double %" to doubleRate, "Win %" to winRate, "Games incl. solo" to games.size,
                 "Matches" to contests.size, "Wins" to form.count { it }, "Losses" to form.count { !it },
                 "Sets won" to setWins, "Sets lost" to sets.sumOf { it.game.awards.sets.values.sum() } - setWins,
                 "Current win streak" to form.takeLastWhile { it }.size,
@@ -133,9 +142,8 @@ class Report(val games: List<Result>) {
                     put("$label %", ratio(count * 100, visits.size))
                 }
             }),
-            "Finishing" to linkedMapOf(
-                "Checkout %" to checkout, "Reported attempts" to attempts, "Doubles hit" to hits.size,
-                "Unknown visits" to missing, "Unknown targets" to hits.count { it.finishingDouble == null },
+            "Finishing" to finishingMetrics() + linkedMapOf(
+                "Unknown targets" to hits.count { it.finishingDouble == null },
                 "First attempt wins" to hits.count { it.doubleAttempts == 1 },
                 "Highest checkout" to outs.maxOfOrNull { it.points }, "Average checkout" to outs.map { it.points }.mean(),
                 "100+ finishes" to outs.count { it.points >= 100 }, "120+ finishes" to outs.count { it.points >= 120 },
