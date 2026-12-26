@@ -69,3 +69,35 @@ internal fun checkoutOptionsFor(
     return choices.map { (key, max) -> CheckoutOption(key.first, key.second, max) }
         .sortedBy { it.dartsThrown }
 }
+
+
+/**
+ * Highest possible number of misses for an unsuccessful visit. A dart may be
+ * aimed at the finish only when a double (including bull) would win at that
+ * point. Enumerate legal prefixes, never store the hypothetical route.
+ * The combined zero/bust key has no known total: any reachable double can
+ * be missed for zero and ultimately busted, so its original cap still applies.
+ */
+internal fun missLimit(left: Int, unopened: Boolean, total: Int, cap: Int): Int {
+    if (cap == 0 || total == 0) return cap
+    if (total !in Board.totals[3]) return 0
+    var best = 0
+    fun search(remaining: Int, opening: Boolean, needed: Int, darts: Int, attempts: Int) {
+        if (best == cap || attempts + darts <= best) return
+        val next = attempts + if (remaining in Board.doubles) 1 else 0
+        for (hit in Board.hits) {
+            if (hit > needed || (opening && hit != 0 && hit !in Board.doubles)) continue
+            val after = remaining - hit
+            if (after <= 1 || darts == 1) {
+                if (hit != needed) continue
+                // An exact hit on a double wins. An equal-value single or triple can bust.
+                if (after == 0 && (opening || (hit > 20 && !(hit % 3 == 0 && hit <= 60)))) continue
+                best = maxOf(best, next)
+            } else if (needed - hit in Board.totals[darts - 1]) {
+                search(after, opening && hit == 0, needed - hit, darts - 1, next)
+            }
+        }
+    }
+    search(left, unopened, total, 3, 0)
+    return best
+}

@@ -262,6 +262,63 @@ class X01EngineTest {
         assertEquals(30, restored.remaining(b))
     }
 
+    @Test fun previewLeavesHistoryUntouched() {
+        val x = game()
+        x.submit(20)
+        x.undo()
+        val snapshot = x.match
+        for ((total, left) in listOf(1 to 500, 18 to 483, 180 to 321)) {
+            val result = x.preview(total) as Submission.Recorded
+            assertEquals(left, x.remaining(a) - result.visit.points)
+            assertSame(snapshot, x.match)
+            assertTrue(x.canRedo)
+            assertFalse(x.canUndo)
+        }
+        assertTrue(x.preview(179) is Submission.Invalid)
+        assertTrue(x.preview(181) is Submission.Invalid)
+        val checkout = game(X01Rules(40))
+        assertTrue(checkout.preview(40) is Submission.NeedsCheckout)
+        assertTrue((checkout.preview(39) as Submission.Recorded).visit is Visit.Bust)
+        assertTrue((checkout.preview(41) as Submission.Recorded).visit is Visit.Bust)
+        assertTrue(game(X01Rules(40, entry = X01Rule.DOUBLE)).preview(1) is Submission.Invalid)
+        assertTrue(game(X01Rules(39, finish = X01Rule.STRAIGHT)).preview(39) is Submission.NeedsCheckout)
+        assertFalse(checkout.canUndo)
+    }
+
+    @Test fun jointAttemptLimits() {
+        val x = game(X01Rules(80))
+        assertTrue(x.submit(20, 1) is Submission.Invalid)
+        assertTrue(x.submit(137, 2) is Submission.Invalid)
+        assertFalse(x.canUndo)
+        assertTrue(x.submit(137, 1) is Submission.Recorded)
+        val y = game(X01Rules(80, entry = X01Rule.DOUBLE))
+        assertTrue(y.submit(20, 1) is Submission.Invalid)
+        assertTrue(y.submit(40, 2) is Submission.Recorded)
+        assertTrue(game(X01Rules(100)).submit(1, 1) is Submission.Invalid)
+        assertTrue(game(X01Rules(40)).submit(0, 3) is Submission.Recorded)
+        assertTrue(game(X01Rules(60)).submit(0, 2) is Submission.Recorded)
+        assertTrue(game(X01Rules(40, finish = X01Rule.STRAIGHT)).submit(20, 1) is Submission.Invalid)
+    }
+
+    @Test fun rematchUsesFirstStarterAndCopiesRules() {
+        val rules = X01Rules(40, X01Rule.DOUBLE, X01Rule.DOUBLE, X01Rules.Format.FIRST_TO,
+            1, legsPerSetToWin = 1, alternateStarts = true, winByTwo = true)
+        val x = game(rules)
+        x.finish(1, 1)
+        x.nextLeg()
+        x.submit(0)
+        x.finish(1, 1)
+        assertEquals(a.id, x.standings.matchWinnerId)
+        assertEquals(b.id, x.match.currentLeg.starterId)
+        val next = x.match.rematch()
+        assertEquals(b, next.currentPlayer)
+        assertEquals(a, next.rematch().currentPlayer)
+        assertEquals(rules, next.rules)
+        assertEquals(listOf(a,b), next.players)
+        assertEquals(40, X01Engine(next).remaining(a))
+        assertFalse(X01Engine(next).canUndo)
+    }
+
     /** A corrected visit replaces redo history. Merely opening the form preserves it. */
     @Test
     fun editingHistory() {
