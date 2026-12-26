@@ -54,6 +54,8 @@ fun PlayersScreen(
     onResume: (() -> Unit)? = null,
     onStats: () -> Unit = {},
     onStorage: () -> Unit = {},
+    onAllMatches: () -> Unit = {},
+    onRetryMatches: (() -> Unit)? = null,
     onSettings: () -> Unit = {}
 ) {
     val palette = MaterialTheme.colorScheme
@@ -61,6 +63,10 @@ fun PlayersScreen(
     Scaffold(
         bottomBar = {
             Column(Modifier.navigationBarsPadding().padding(20.dp)) {
+                OutlinedButton(onAllMatches, Modifier.fillMaxWidth()) { Text("All Matches") }
+                if (onRetryMatches != null) {
+                    TextButton(onRetryMatches) { Text("Unfinished games unavailable · Retry") }
+                }
                 if (onResume != null) {
                     OutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
                         Text("Resume latest match")

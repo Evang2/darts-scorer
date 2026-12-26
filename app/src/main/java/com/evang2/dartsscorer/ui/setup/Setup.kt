@@ -67,17 +67,22 @@ class SetupViewModel(private val matches: MatchRepository, private val finished:
     /** Read-only snapshot observed by the activity. */
     val state = current.asStateFlow()
 
-    /** Display Resume only when a game is available. */
-    val pending = matches.unfinishedIds.catch { emit(emptyList()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val retries = MutableStateFlow(0)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pending = retries.flatMapLatest {
+        matches.unfinishedIds.map { Result.success(it) }.catch { emit(Result.failure(it)) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Result.success(emptyList()))
+    fun retryPending() { retries.value++ }
 
-    /** Reopen the last saved turn without creating a second game. */
-    fun resume() {
+    fun resume(id: UUID? = null) {
         if (current.value != null) return
         current.value = Setup(saving = true)
         viewModelScope.launch {
             try {
-                val session = matches.resumeLatest()
+                val session = if (id == null) matches.resumeLatest() else requireNotNull(matches.load(id))
+                require(session?.state?.value?.let {
+                    com.evang2.dartsscorer.domain.x01.X01Engine(it).standings.matchWinnerId
+                } == null)
                 current.value = session?.let { Setup(started = LiveGame(it, viewModelScope, finished)) }
             } catch (cancelled: CancellationException) {
                 throw cancelled

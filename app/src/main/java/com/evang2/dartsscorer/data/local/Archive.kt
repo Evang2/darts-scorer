@@ -31,8 +31,13 @@ data class GameRows(
 ) {
     /** @param ids Profiles carried in the same backup. */
     fun validate(ids: Set<String>) {
+        require(roster.all { it.playerId in ids })
+        checkedMatch()
+    }
+
+    internal fun checkedMatch(): com.evang2.dartsscorer.domain.model.Match {
         require(header.revision >= 0 && UUID.fromString(header.id).toString() == header.id)
-        roster.forEachIndexed { i, p -> require(p.matchId == header.id && p.seat == i && p.playerId in ids) }
+        roster.forEachIndexed { i, p -> require(p.matchId == header.id && p.seat == i) }
         legs.forEachIndexed { i, l -> require(l.matchId == header.id && l.position == i && UUID.fromString(l.id).toString() == l.id) }
         val model = header.restore(roster, legs, visits, darts)
         val rows = model.legs.flatMap { leg ->
@@ -47,5 +52,6 @@ data class GameRows(
         }
         require(expected.size == darts.size && expected.toSet() == darts.toSet())
         require(X01Engine(model).standings.matchWinnerId?.toString() == header.winnerId)
+        return model
     }
 }

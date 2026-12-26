@@ -77,12 +77,18 @@ class MainActivity : ComponentActivity() {
                     var stats by rememberSaveable { mutableStateOf(false) }
                     var storage by rememberSaveable { mutableStateOf(false) }
                     var settings by rememberSaveable { mutableStateOf(false) }
-                    if (storage) {
+                    var inventory by rememberSaveable { mutableStateOf(false) }
+                    val repo = remember { MatchRepository(DatabaseProvider.get(applicationContext).matchDao()) }
+                    if (inventory) {
+                        AllMatches(repo, { inventory = false }) { id ->
+                            inventory = false
+                            setup.resume(id)
+                        }
+                    } else if (storage) {
                         StorageScreen(this@MainActivity, state.players.orEmpty()) { storage = false }
                     } else if (settings) {
                         SettingsScreen(save, { storage = true }) { settings = false }
                     } else if (stats) {
-                        val repo = remember { MatchRepository(DatabaseProvider.get(applicationContext).matchDao()) }
                         Dashboard(state.players.orEmpty(), repo) { stats = false }
                     } else if (form != null) SetupScreen(
                         requireNotNull(form), state.players.orEmpty(), setup::edit, setup::start,
@@ -95,7 +101,9 @@ class MainActivity : ComponentActivity() {
                         onSettings = { settings = true },
                         onStorage = { storage = true },
                         onStats = { stats = true },
-                        onResume = if (pending.isEmpty()) null else setup::resume,
+                        onAllMatches = { inventory = true },
+                        onRetryMatches = if (pending.isFailure) setup::retryPending else null,
+                        onResume = if (pending.getOrNull().isNullOrEmpty()) null else ({ setup.resume() }),
                         onMatch = { setup.edit(prefs.newGame()) }
                     )
                 }

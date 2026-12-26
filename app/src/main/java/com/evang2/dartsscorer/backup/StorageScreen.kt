@@ -42,6 +42,11 @@ fun StorageScreen(host: Activity, players: List<Player>, leave: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
     var preview by remember { mutableStateOf<Archive?>(null) }
+    var conflicts by remember { mutableStateOf(emptyList<String>()) }
+    suspend fun review(archive: Archive) {
+        conflicts = dao.conflicts(archive)
+        preview = archive
+    }
     var chosen by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var start by rememberSaveable { mutableStateOf("") }
     var end by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
@@ -128,9 +133,9 @@ fun StorageScreen(host: Activity, players: List<Player>, leave: () -> Unit) {
     val pdf = rememberLauncherForActivityResult(CreateDocument("application/pdf")) { save(it, "PDF") }
     val open = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) runAction {
-            preview = withContext(Dispatchers.IO) {
+            review(withContext(Dispatchers.IO) {
                 decodeBackup(checkNotNull(host.contentResolver.openInputStream(uri)).use { it.bounded() })
-            }
+            })
             "Review the backup before restoring."
         }
     }
@@ -138,7 +143,7 @@ fun StorageScreen(host: Activity, players: List<Player>, leave: () -> Unit) {
     /** @param token Temporary Drive token. @return Short success or preview message. */
     suspend fun transfer(token: String): String {
         if (downloading) {
-            preview = host.authorized(token) { decodeBackup(it.download()) }
+            review(host.authorized(token) { decodeBackup(it.download()) })
             return "Review the backup before restoring."
         }
         host.uploadSnapshot(token)
@@ -261,7 +266,15 @@ fun StorageScreen(host: Activity, players: List<Player>, leave: () -> Unit) {
     }
     preview?.let { archive ->
         AlertDialog(onDismissRequest = { preview = null }, title = { Text("Merge backup?") },
-            text = { Text("${archive.players.size} profiles · ${archive.games.size} games. Existing match IDs stay local. Newer profile edits win.") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("${archive.players.size} profiles · ${archive.games.size} games. Existing match IDs stay local. Newer profile edits win.")
+                    if (conflicts.isNotEmpty()) {
+                        Text("${conflicts.size} conflicting matches will be skipped. Preserve both copies.")
+                        conflicts.forEach { Text(it) }
+                    }
+                }
+            },
             confirmButton = { Button({
                 preview = null
                 runAction {

@@ -22,6 +22,9 @@ class MatchRepository(private val dao: MatchDao) {
     suspend fun correct(leg: com.evang2.dartsscorer.domain.stats.LegLine, position: Int, count: Int) =
         dao.correct(leg.game.match.id.toString(), leg.id.toString(), leg.leg.id.toString(), position, count)
 
+    suspend fun inventory() = dao.inventory()
+    suspend fun readHistory() = dao.readHistory()
+
     /** @return Start timestamps and completed matches for local analysis. */
     suspend fun history(): List<Pair<Long, Match>> = dao.history()
 
@@ -74,6 +77,17 @@ class MatchSession internal constructor(private val dao: MatchDao, initial: Save
     /** This engine owns the session's in-memory redo stack. */
     private var engine = X01Engine(initial.match)
 
+    private var successor: MatchSession? = null
+
+    /** Repeated requests from one result screen share its persisted successor. */
+    suspend fun rematch(): MatchSession = lock.withLock {
+        successor?.let { return@withLock it }
+        check(engine.standings.matchWinnerId != null)
+        val next = engine.match.rematch()
+        dao.rematch(engine.match.id.toString(), revision, next, System.currentTimeMillis())
+        MatchSession(dao, SavedMatch(next, 0)).also { successor = it }
+    }
+
     /** A private emitter prevents the UI from changing a score without saving it. */
     private val snapshots = MutableStateFlow(initial.match)
 
@@ -116,6 +130,7 @@ class MatchSession internal constructor(private val dao: MatchDao, initial: Save
      * @return Engine result after any change is durably saved. Storage errors propagate.
      */
     private suspend fun <T> edit(command: X01Engine.() -> T): T = lock.withLock {
+        check(successor == null) { "Previous match is closed" }
         val candidate = engine.fork()
         val result = candidate.command()
         // Invalid input and an unconfirmed checkout leave the original object untouched.
