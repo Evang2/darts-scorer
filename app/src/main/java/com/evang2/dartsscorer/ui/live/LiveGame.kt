@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.*
 import java.util.Locale
 
 /**
- * @property pending Uncommitted keypad score awaiting the missed double count.
  * @property missed Optional misses for a visit that did not win.
  * @property digits Unsubmitted visit total.
  * @property choices Legal finishes while confirmation is open.
@@ -18,7 +17,7 @@ import java.util.Locale
  * @property redo Session history can be replayed.
  */
 data class Entry(
-    val pending: Int? = null,
+    val base: Match? = null,
     val missed: Int? = null,
     val digits: String = "",
     val choices: List<CheckoutOption> = emptyList(),
@@ -55,43 +54,51 @@ class LiveGame(private val session: MatchSession, private val scope: CoroutineSc
     /** Read-only keypad and dialog state. */
     val entry = input.asStateFlow()
 
-    /** @param digits Replacement keypad text after typing or deleting. */
+    fun digit(key: Char) = type(input.value.digits + key)
+
+    fun submitDigits() {
+        val current = input.value
+        if (current.base === match.value) current.digits.toIntOrNull()?.let(::keypad)
+    }
+
+    /** @param digits Replacement keypad text for this turn. */
     fun type(digits: String) {
         if (!input.value.busy && digits.length <= 3 && digits.all { it in '0'..'9' })
-            input.value = input.value.copy(digits = digits, message = "")
+            input.value = input.value.copy(base = match.value, digits = digits, message = "")
     }
 
     /** @param count Null to clear the selection. Never assume a zero. */
     fun misses(count: Int?) {
-        if (!input.value.busy) input.value = input.value.copy(missed = count)
+        if (!input.value.busy) input.value = input.value.copy(missed = count, message = "")
     }
 
-    /** @param total Keypad total. Preview the outcome before advancing the turn in Room. */
-    fun keypad(total: Int) {
-        val old = input.value
-        if (old.busy) return
-        val preview = X01Engine(match.value)
-        if (old.missed == null && preview.checkoutOptions().any { it.maxAttempts > 0 } &&
-            preview.submit(total) is Submission.Recorded) {
-            input.value = old.copy(pending = total, message = "")
-        } else submit(total)
+    /** Optional misses are chosen before the visit. No follow-up on zero or quick keys. */
+    fun keypad(total: Int) = submit(total)
+
+    fun clear() {
+        if (!input.value.busy) input.value = Entry(redo = session.canRedo)
     }
 
-    /** @param count Confirmed misses or null if the player chooses to skip. */
-    fun confirmMisses(count: Int?) {
+    private var lastShortcut: Int? = null
+    private var lastTap = 0L
+
+    fun quick(total: Int, now: Long = android.os.SystemClock.elapsedRealtime()) {
         val old = input.value
-        val total = old.pending ?: return
-        if (old.busy) return
-        input.value = old.copy(pending = null, missed = count)
+        if (old.busy || old.choices.isNotEmpty()) return
+        if (lastShortcut != null && now - lastTap in 0L..349L) return
+        lastShortcut = total
+        lastTap = now
+        input.value = old.copy(base = match.value, digits = if (total == 0) "" else total.toString(), message = "")
         submit(total)
     }
 
-    /** @param total Zero is the combined No Score / Bust shortcut. */
-    fun submit(total: Int) = runCommand { this.submit(total, input.value.missed) }
+    fun submit(total: Int) = runCommand {
+        this.submit(total, X01Engine(state.value).visitMisses(total, input.value.missed))
+    }
 
     /** Close the prompt without recording anything. */
     fun cancel() {
-        if (!input.value.busy) input.value = input.value.copy(choices = emptyList(), pending = null)
+        if (!input.value.busy) input.value = Entry(redo = session.canRedo)
     }
 
     /**
@@ -102,8 +109,26 @@ class LiveGame(private val session: MatchSession, private val scope: CoroutineSc
     fun finish(darts: Int, attempts: Int?, target: Dart?) =
         runCommand { this.finish(darts, attempts, target) }
 
+    /** Keep this result locked through navigation. Failure leaves it available for retry. */
+    fun rematch(open: (LiveGame) -> Unit) {
+        val old = input.value
+        if (old.busy || X01Engine(match.value).standings.matchWinnerId == null) return
+        input.value = old.copy(busy = true, message = "")
+        scope.launch {
+            val next = try {
+                session.rematch()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                input.value = old.copy(message = "Rematch failed · retry or check All Matches")
+                return@launch
+            }
+            open(LiveGame(next, scope, finished))
+        }
+    }
+
     /** Restore the previous turn or leg boundary. */
-    fun undo() = runCommand { this.undo() }
+    fun undo() = runCommand { lastShortcut = null; this.undo() }
 
     /** Replay the last undone action. */
     fun redo() = runCommand { this.redo() }
