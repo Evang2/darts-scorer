@@ -57,6 +57,9 @@ data class Window(val period: Period, val day: LocalDate, val end: LocalDate = d
 class Game(val date: LocalDate, val match: Match) {
     /** Use the scoring engine's set and tie-break rules. */
     val awards = X01Engine(match).standings
+    fun includesBoth(player: UUID, participant: UUID?) =
+        match.players.any { it.id == player } && match.players.any { it.id == participant }
+
     /** Cache legal attempts by remaining score and opening status across all players. */
     private val cache = mutableMapOf<Pair<Int, Boolean>, Int>()
 
@@ -102,11 +105,13 @@ class LegLine(val game: Game, val leg: Leg, val id: UUID, val index: Int) {
         var unopened = game.match.rules.entry == X01Rule.DOUBLE
         for ((position, turn) in leg.turns.withIndex()) {
             if (turn.playerId != id) continue
-            val limit = game.limit(left, unopened)
+            val cap = game.limit(left, unopened)
             val visit = turn.visit
+            val total = (visit as? Visit.Bust)?.submittedTotal ?: visit.points
+            val limit = if (visit is Visit.Checkout) cap else missLimit(left, unopened, total, cap)
             val attempts = when {
                 visit is Visit.DoubleOut -> visit.doubleAttempts
-                limit == 0 -> 0
+                cap == 0 -> 0
                 else -> turn.missed
             }
             add(Sample(turn, left, attempts, position, limit))

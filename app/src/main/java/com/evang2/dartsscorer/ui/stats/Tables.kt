@@ -49,12 +49,13 @@ internal fun Measures(tab: String, now: Report, previous: Report) {
     Line("Metric", "Now", if (comparing) "Other" else "", if (comparing) "Δ" else "")
     HorizontalDivider()
     for ((label, value) in values) {
+        if (label.endsWith("(recorded only)")) continue
         val b = baseline[label]
         val diff = if (value != null && b != null) value.toDouble() - b.toDouble() else null
         val lower = label in listOf("Best leg","Worst leg","Darts per win","Losses","Sets lost","Legs lost",
             "Longest losing streak","Left on loss","Visit std. dev.","Zero visits %") || label.startsWith("Darts from")
         val higher = label in now.averages || label.contains("avg") || label.contains("average") || label.startsWith("First ") ||
-            label in listOf("Checkout %","Win %","Leg win %","Highest checkout","Highest visit","Opening win %","Second win %","Deciding leg %")
+            label in listOf("Checkout %","Double %","Win %","Leg win %","Highest checkout","Highest visit","Opening win %","Second win %","Deciding leg %")
         val ink = when {
             diff == null || abs(diff) < 0.005 || (!lower && !higher) -> palette.onSurface
             (diff < 0) == lower -> palette.secondary
@@ -62,7 +63,7 @@ internal fun Measures(tab: String, now: Report, previous: Report) {
         }
         val change = if (diff == null) "—" else (if (diff > 0) "+" else "") +
             (if (value is Int && b is Int) diff.toInt().toString() else diff.fmt())
-        Line(if (label == "Checkout %" && now.missing > 0) "Checkout % (exact)" else label, value.fmt(), if (comparing) b.fmt() else "", if (comparing) change else "", ink)
+        Line(if (label in listOf("Checkout %","Double %") && (now.missing > 0 || previous.missing > 0)) "$label (exact)" else label, value.fmt(), if (comparing) b.fmt() else "", if (comparing) change else "", ink)
         if (showAverages && label == now.averages.keys.last()) {
             HorizontalDivider()
             Text("Opening averages reset each leg. Target averages include the visit that reaches or passes the target.",
@@ -70,10 +71,10 @@ internal fun Measures(tab: String, now: Report, previous: Report) {
             Text(tab, style = MaterialTheme.typography.titleLarge)
         }
     }
-    if (now.missing > 0 && tab in listOf("Overview", "Finishing")) {
-        Text("Recorded visits only · ${now.hits.size} hits / ${now.attempts} attempts" +
-            (now.recordedRate?.let { " · ${it.fmt()}%" } ?: ""))
-        Text("Unknown visits · ${now.missing}. Open History to add missing attempts.", color = palette.primary)
+    if (tab in listOf("Overview", "Finishing")) {
+        Coverage("Now", now)
+        if (comparing) Coverage("Other", previous)
+        if (now.missing > 0) Text("Open History to add missing attempts.", color = palette.primary)
     }
     if (comparing) Text("Rate changes are percentage points.")
     if (tab == "Overview") {
@@ -99,14 +100,25 @@ internal fun Measures(tab: String, now: Report, previous: Report) {
     }
 }
 
+@Composable
+internal fun Coverage(label: String, report: Report) {
+    val scope = if (report.missing == 0) "Exact" else "Recorded only · ${report.missing} unknown visits"
+    Text("$label · $scope", style = MaterialTheme.typography.labelLarge)
+    Text("CO% ${report.recordedCheckout.fmt()} (${report.hits.size}/${report.attemptVisits} visits) · " +
+        "D% ${report.recordedDouble.fmt()} (${report.hits.size}/${report.attempts} darts)",
+        style = MaterialTheme.typography.bodySmall)
+}
+
 /** @param players Roster including inactive profiles. @param selected Period-filtered results. */
 @Composable
 internal fun Ranking(players: List<Player>, selected: Map<UUID, List<Result>>) {
     Text("Ranked by 3-dart average")
-    Line("Player", "Avg", "Win %", "Out %")
+    Line("Player", "Avg", "Win %")
     val rows = players.map { it to Report(selected[it.id].orEmpty()) }.sortedByDescending { it.second.visits.average3() }
-    for ((player, report) in rows)
-        Line(player.displayName, report.visits.average3().fmt(), report.winRate.fmt(), report.checkout.fmt())
+    for ((player, report) in rows) {
+        Line(player.displayName, report.visits.average3().fmt(), report.winRate.fmt())
+        Coverage("Finishing", report)
+    }
 }
 
 /** @param report Chronological results. @param repair Save a confirmed count for the selected player. */
@@ -151,6 +163,7 @@ internal fun History(report: Report, repair: (LegLine, Int, Int) -> Unit) {
             Text("$result · ${row.title()}")
         }
         if (open) {
+            Coverage("Match", Report(listOf(row)))
             Text("${match.rules.entry} in · ${match.rules.finish} out")
             for (leg in row.legs) {
                 Text("Set ${leg.leg.setNumber} · Leg ${leg.index} · " + if (leg.won) "Won" else "Lost",

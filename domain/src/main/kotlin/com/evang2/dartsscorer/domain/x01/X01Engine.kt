@@ -104,6 +104,21 @@ class X01Engine(initial: Match) {
         )
     }
 
+    /** A preselected miss count is superseded by the winning checkout dialog. */
+    fun visitMisses(total: Int, selected: Int?): Int? {
+        val player = match.currentPlayer ?: return selected
+        return if (selected != null && remaining(player) == total && checkoutOptions().isNotEmpty()) null else selected
+    }
+
+    /** Null denotes preselection before any total is entered. */
+    fun maxMisses(total: Int? = null): Int {
+        val player = match.currentPlayer ?: return 0
+        val cap = checkoutOptions().maxOfOrNull { it.maxAttempts } ?: 0
+        if (total == null) return cap
+        if (total == remaining(player) && cap > 0) return 0
+        return missLimit(remaining(player), mustOpen(player), total, cap)
+    }
+
     /**
      * @param missed Attempts on an unsuccessful visit. A win uses its own confirmation.
      * @param total Credited points for the visit. For double-in, include the opening
@@ -111,9 +126,9 @@ class X01Engine(initial: Match) {
      * @return A recorded visit, a checkout prompt or an input error.
      */
     fun submit(total: Int, missed: Int? = null): Submission {
-        if (missed != null && missed !in 0..(checkoutOptions().maxOfOrNull { it.maxAttempts } ?: 0))
-            return Submission.Invalid("Too many attempts for this finish")
         val player = match.currentPlayer ?: return Submission.Invalid("The leg is over")
+        if (missed != null && missed !in 0..maxMisses(total))
+            return Submission.Invalid("Misses impossible for this total")
         if (total == 0) return record(Visit.NoScoreOrBust, missed)
         if (total !in Board.totals[3]) return Submission.Invalid("Impossible three-dart total")
         if (mustOpen(player) && Board.doubles.none { total - it in Board.totals[2] }) {
@@ -201,6 +216,10 @@ class X01Engine(initial: Match) {
         undone.removeLast()
         return true
     }
+
+    /** Score a tentative total on a disposable snapshot, leaving redo and history intact. */
+    fun preview(total: Int, missed: Int? = null): Submission =
+        X01Engine(match).submit(total, missed)
 
     /**
      * @param missed Optional count retained when undoing and replaying a turn.

@@ -25,7 +25,9 @@ import com.evang2.dartsscorer.domain.model.*
 fun SetupScreen(form: Setup, roster: List<Player>, edit: (Setup?) -> Unit, start: (List<Player>) -> Unit,
     saveRules: (X01Rules) -> Unit) {
     form.started?.let { game ->
-        LiveScreen(game) { edit(null) }
+        androidx.compose.runtime.key(game) {
+            LiveScreen(game, onRematch = { next -> edit(form.copy(started = next)) }) { edit(null) }
+        }
         return
     }
     BackHandler { edit(null) }
@@ -39,7 +41,7 @@ fun SetupScreen(form: Setup, roster: List<Player>, edit: (Setup?) -> Unit, start
             TextButton(onClick = { edit(null) }, enabled = !form.saving) { Text("‹  Players") }
             Text("X01", color = MaterialTheme.colorScheme.primary)
             if (form.resumeFailed) {
-                Text("Couldn’t load the match. Return to Players and retry.")
+                Text("Couldn’t load this match. Retry or select another game in All Matches.")
                 return@Column
             }
             Text("New match", style = MaterialTheme.typography.headlineLarge)

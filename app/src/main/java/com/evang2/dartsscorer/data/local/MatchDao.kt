@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.Flow
  */
 data class SavedMatch(val match: Match, val revision: Long)
 
+data class MatchSummary(val header: MatchEntity, val roster: List<MatchPlayerEntity>)
+data class HistoryRead(val games: List<Pair<Long, Match>>, val unreadable: List<String>)
+
 /** The transaction methods own all changes to match history. */
 @Dao
 abstract class MatchDao {
@@ -53,6 +56,31 @@ abstract class MatchDao {
     @Query("SELECT * FROM matches ORDER BY startedAt, rowid")
     protected abstract suspend fun allGames(): List<MatchEntity>
 
+    @Query("SELECT * FROM match_players ORDER BY matchId, seat")
+    protected abstract suspend fun seats(): List<MatchPlayerEntity>
+
+    @Transaction
+    open suspend fun inventory(): List<MatchSummary> {
+        val players = seats().groupBy { it.matchId }
+        return allGames().asReversed().map { MatchSummary(it, players[it.id].orEmpty()) }
+    }
+
+    private suspend fun rows(row: MatchEntity) = GameRows(
+        row, roster(row.id), legs(row.id), turns(row.id), knownDarts(row.id)
+    )
+
+    /** Compare preserved facts, ignoring device-specific edit times and revision counters. */
+    @Transaction
+    open suspend fun conflicts(archive: Archive): List<String> = archive.games.mapNotNull { incoming ->
+        val other = incoming.header
+        val local = header(other.id) ?: return@mapNotNull null
+        val normalized = local.copy(updatedAt = other.updatedAt, revision = other.revision)
+        val saved = rows(normalized)
+        other.id.takeIf {
+            saved.copy(darts = incoming.darts) != incoming || saved.darts.toSet() != incoming.darts.toSet()
+        }
+    }
+
     /** @return One coherent backup across all tables. */
     @Transaction
     open suspend fun snapshot(): Archive = Archive(profiles(), allGames().map { row ->
@@ -89,12 +117,30 @@ abstract class MatchDao {
     @Query("SELECT * FROM matches WHERE winnerId IS NOT NULL ORDER BY startedAt, rowid")
     protected abstract suspend fun completed(): List<MatchEntity>
 
-    /** @return One consistent snapshot even if a finish is undone during the read. */
+    /** Isolate decoding failures only. Database and cancellation failures propagate. */
     @Transaction
-    open suspend fun history(): List<Pair<Long, Match>> = completed().map { row ->
-        val id = row.id
-        row.startedAt to row.restore(roster(id), legs(id), turns(id), knownDarts(id))
+    open suspend fun readHistory(): HistoryRead {
+        val bad = mutableListOf<String>()
+        val valid = completed().mapNotNull { header ->
+            val rows = rows(header)
+            try {
+                header.startedAt to rows.checkedMatch()
+            } catch (_: IllegalArgumentException) {
+                bad.add(header.id)
+                null
+            } catch (_: IllegalStateException) {
+                bad.add(header.id)
+                null
+            }
+        }
+        return HistoryRead(valid, bad)
     }
+
+    /** Exports must never silently omit a damaged game. */
+    @Transaction
+    open suspend fun history(): List<Pair<Long, Match>> = readHistory().also {
+        check(it.unreadable.isEmpty()) { "Incomplete history" }
+    }.games
 
     /** @return Unfinished matches, most recently edited first. */
     @Query("SELECT * FROM matches WHERE winnerId IS NULL ORDER BY updatedAt DESC, rowid DESC")
@@ -143,7 +189,7 @@ abstract class MatchDao {
     @Transaction
     open suspend fun load(id: String): SavedMatch? {
         val row = header(id) ?: return null
-        return SavedMatch(row.restore(roster(id), legs(id), turns(id), knownDarts(id)), row.revision)
+        return SavedMatch(rows(row).checkedMatch(), row.revision)
     }
 
     /** @param row New header. Duplicate match IDs must never overwrite history. */
@@ -210,6 +256,14 @@ abstract class MatchDao {
             MatchPlayerEntity(match.id.toString(), seat, row.id, row.name, row.nickname, row.avatarArgb)
         })
         insertLeg(match.lastLegRow())
+    }
+
+    /** Reject a stale result if another session has reopened or corrected it. */
+    @Transaction
+    open suspend fun rematch(source: String, revision: Long, next: Match, now: Long) {
+        val previous = requireNotNull(header(source))
+        check(previous.revision == revision && previous.winnerId != null)
+        create(next, now)
     }
 
     /**

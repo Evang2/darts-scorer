@@ -63,6 +63,12 @@ class Match(
     /** Snapshot the roster so a later reorder cannot change whose turn it is. */
     val players: List<Player> = buildList { addAll(players) }
 
+    /** Rotate the original starting seat independently of the final leg and winner. */
+    fun rematch(): Match {
+        val first = players.indexOfFirst { it.id == legs.first().starterId }
+        return start(players, players[(first + 1) % players.size].id, rules)
+    }
+
     /** The last leg may still be in progress. */
     val legs: List<Leg> = buildList { addAll(legs) }
 

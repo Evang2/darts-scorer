@@ -27,7 +27,7 @@ fun Map<String, Report>.csv(range: String): ByteArray = buildString {
         }
         for (row in report.games) {
             val one = Report(listOf(row))
-            for ((metric, value) in one.averages + mapOf("Checkout %" to one.checkout)) {
+            for ((metric, value) in one.averages + one.finishingMetrics()) {
                 append(listOf(name, id, row.game.date.toString(), row.game.match.id.toString(), metric,
                     value?.toString().orEmpty()).joinToString(",") { it.cell() }).append("\r\n")
             }
@@ -59,13 +59,18 @@ fun Map<String, Report>.pdf(range: String): ByteArray {
             paint.color = dark
             paint.textSize = 15f
             val summary = r.averages + mapOf("Games" to r.games.size, "Darts" to r.visits.sumOf { it.visit.dartsThrown },
-                "Win %" to r.winRate, "Checkout %" to r.checkout, "Best leg" to r.wins.minOfOrNull { it.darts })
+                "Win %" to r.winRate, "Best leg" to r.wins.minOfOrNull { it.darts })
             for ((i, pair) in summary.entries.withIndex()) {
                 val x = 32f + (i / 5) * 270
                 val y = 150f + (i % 5) * 30
                 c.drawText(pair.key, x, y, paint)
                 c.drawText(pair.value.fmt(), x + 172, y, paint)
             }
+            paint.textSize = 11f
+            val coverage = if (r.missing == 0) "Exact" else "Recorded only · ${r.missing} unknown visits"
+            c.drawText("CO% ${r.recordedCheckout.fmt()} (${r.hits.size}/${r.attemptVisits} visits)    " +
+                "D% ${r.recordedDouble.fmt()} (${r.hits.size}/${r.attempts} darts)    $coverage", 32f, 294f, paint)
+            paint.textSize = 15f
             c.drawText("Three-dart average    /    last 12 games", 32f, 325f, paint)
             val averages = r.games.takeLast(12).map { Report(listOf(it)).visits.average3() }
             val scale = averages.filterNotNull().maxOrNull()?.coerceAtLeast(1.0) ?: 1.0

@@ -41,7 +41,7 @@ fun Visit.cue(winner: String, matchWon: Boolean): Cue {
 
 /** @param game Active session. Dispose sound resources and screen flags on navigation away. */
 @Composable
-fun VisitFeedback(game: LiveGame) {
+fun VisitFeedback(game: LiveGame, showBanner: Boolean, fallback: @Composable () -> Unit) {
     val p = LocalOptions.current
     val view = LocalView.current
     val owner = LocalLifecycleOwner.current
@@ -92,11 +92,18 @@ fun VisitFeedback(game: LiveGame) {
             }
         }
     }
-    if (unavailable) Text("English offline voice unavailable", style = MaterialTheme.typography.bodySmall)
-    AnimatedVisibility(p.motion && banner != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-        Surface(color = MaterialTheme.colorScheme.secondary, shape = MaterialTheme.shapes.medium) {
-            Text(banner.orEmpty(), Modifier.fillMaxWidth().padding(10.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.titleLarge)
+    LaunchedEffect(unavailable) {
+        if (unavailable) {
+            banner = "English offline voice unavailable"
+            delay(1800)
+            if (banner == "English offline voice unavailable") banner = null
         }
     }
+    if (showBanner && banner != null) {
+        Surface(color = MaterialTheme.colorScheme.secondary, shape = MaterialTheme.shapes.medium) {
+            Text(banner.orEmpty(), Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        }
+    } else fallback()
 }

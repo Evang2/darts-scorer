@@ -270,8 +270,156 @@ class MatchDatabaseTest {
             assertTrue(runCatching { repo.correct(leg, 1, 0) }.isFailure)
             val updated = com.evang2.dartsscorer.domain.stats.timelines(repo.history(), java.time.ZoneOffset.UTC)
             val report = com.evang2.dartsscorer.domain.stats.Report(updated.getValue(andrew.id))
-            assertEquals(100.0 / 3, report.checkout!!, .0001)
+            assertEquals(100.0 / 3, report.doubleRate!!, .0001)
+            assertEquals(50.0, report.checkout)
             assertEquals(2, com.evang2.dartsscorer.domain.stats.Report(updated.getValue(alex.id)).missing)
+        }
+    }
+
+    @Test fun correctionsRespectVisitTotalAndPreserveUnknown() = runBlocking {
+        withDb { db ->
+            val repo = MatchRepository(db.matchDao())
+            val session = repo.start(pair, rules = X01Rules(100, length = 1))
+            session.submit(1)
+            session.finish(2, 1)
+            fun report(rows: List<Pair<Long, Match>>) = com.evang2.dartsscorer.domain.stats.Report(
+                com.evang2.dartsscorer.domain.stats.timelines(rows, java.time.ZoneOffset.UTC).getValue(andrew.id))
+            val leg = report(repo.history()).legs.single()
+            assertEquals(0, leg.samples.single().limit)
+            assertTrue(runCatching { repo.correct(leg, 0, 1) }.isFailure)
+            assertEquals(1, report(repo.history()).missing)
+            repo.correct(leg, 0, 0)
+            val corrected = report(repo.history())
+            assertEquals(0, corrected.missing)
+            assertNull(corrected.checkout)
+            assertNull(corrected.doubleRate)
+        }
+    }
+
+    @Test fun dartOrderDoesNotCauseConflict() = runBlocking {
+        withDb { db ->
+            val game = MatchRepository(db.matchDao()).start(listOf(andrew), rules = X01Rules(40, length = 3))
+            game.finish(1, 1, Dart(20, 2))
+            game.nextLeg()
+            game.finish(1, 1, Dart(20, 2))
+            val backup = db.matchDao().snapshot()
+            val rows = backup.games.single()
+            assertEquals(2, rows.darts.size)
+            assertTrue(db.matchDao().conflicts(backup.copy(games = listOf(rows.copy(darts = rows.darts.reversed())))).isEmpty())
+        }
+    }
+
+    @Test fun rematchRotationAndReopen() = runBlocking {
+        val trio = pair + Player("Chris")
+        val ids = mutableSetOf<UUID>()
+        val legs = mutableSetOf<UUID>()
+        withDb { db ->
+            val repo = MatchRepository(db.matchDao())
+            var session = repo.start(trio, alex.id, X01Rules(40, length = 1, alternateStarts = false))
+            repeat(4) { i ->
+                val match = session.state.value
+                assertEquals(trio, match.players)
+                assertEquals(trio[(i + 1) % 3], match.currentPlayer)
+                assertTrue(match.currentLeg.turns.isEmpty())
+                assertTrue(ids.add(match.id))
+                assertTrue(legs.add(match.currentLeg.id))
+                session.submit(0)
+                session.finish(1, 1)
+                val previous = session
+                session = previous.rematch()
+                assertSame(session, previous.rematch())
+                assertEquals(match.rules, session.state.value.rules)
+            }
+            assertEquals(5, repo.inventory().size)
+            val archive = com.evang2.dartsscorer.backup.encodeBackup(db.matchDao().snapshot())
+            assertEquals(5, com.evang2.dartsscorer.backup.decodeBackup(archive).games.size)
+        }
+        withDb { db ->
+            val repo = MatchRepository(db.matchDao())
+            assertEquals(ids, repo.history().map { it.second.id }.toSet())
+            assertEquals(1, repo.unfinishedIds.first().size)
+        }
+    }
+
+    @Test fun pendingReadFailureCanRecover() = runBlocking {
+        withDb { db ->
+            val repo = MatchRepository(db.matchDao())
+            val original = repo.start(pair).state.value.id
+            val sql = db.openHelper.writableDatabase
+            // A malformed synthetic ID must not masquerade as an empty database.
+            sql.execSQL("""INSERT INTO matches SELECT 'bad-id', startingScore, entry, finish,
+                format, length, legsPerSetToWin, alternateStarts, winByTwo, startedAt, updatedAt,
+                winnerId, revision FROM matches""")
+            val setup = com.evang2.dartsscorer.ui.setup.SetupViewModel(repo)
+            kotlinx.coroutines.withTimeout(10000) { setup.pending.first { it.isFailure } }
+            val repaired = UUID.randomUUID()
+            sql.execSQL("UPDATE matches SET id = '$repaired' WHERE id = 'bad-id'")
+            setup.retryPending()
+            val recovered = kotlinx.coroutines.withTimeout(10000) {
+                setup.pending.first { it.getOrNull()?.size == 2 }
+            }
+            assertEquals(setOf(original, repaired), recovered.getOrThrow().toSet())
+        }
+    }
+
+    @Test fun bulkInventoryPreservesTiedTimestamps() = runBlocking {
+        withDb { db ->
+            val dao = db.matchDao()
+            val ids = List(100) {
+                val match = Match.start(pair)
+                dao.create(match, 1L)
+                match.id.toString()
+            }
+            val started = android.os.SystemClock.elapsedRealtime()
+            val rows = dao.inventory()
+            android.util.Log.i("DartsQA", "100 summaries in ${android.os.SystemClock.elapsedRealtime() - started} ms")
+            assertEquals(ids.asReversed(), rows.map { it.header.id })
+            assertTrue(rows.all { it.roster.size == 2 })
+        }
+    }
+
+    @Test fun hiddenWinAndDivergentBackup() = runBlocking {
+        var id = UUID.randomUUID()
+        withDb { db ->
+            val repo = MatchRepository(db.matchDao())
+            val session = repo.start(pair, rules = X01Rules(40, length = 1))
+            id = session.state.value.id
+            session.finish(1, 1, Dart(20, 2))
+            val backup = db.matchDao().snapshot()
+            assertTrue(db.matchDao().conflicts(backup).isEmpty())
+            assertEquals(id, repo.history().single().second.id)
+            assertTrue(session.undo())
+            assertTrue(repo.history().isEmpty())
+            assertEquals(listOf(id.toString()), db.matchDao().conflicts(backup))
+            assertEquals(0, db.matchDao().merge(backup))
+            val other = repo.start(pair).state.value.id
+            assertEquals(other, repo.resumeLatest()!!.state.value.id)
+            assertEquals(listOf(other.toString(), id.toString()), repo.inventory().map { it.header.id })
+        }
+        withDb { db ->
+            val repo = MatchRepository(db.matchDao())
+            val earlier = repo.load(id)!!
+            assertFalse(earlier.canRedo)
+            assertTrue(earlier.state.value.currentLeg.turns.isEmpty())
+            earlier.finish(1, 1)
+            assertEquals(id, repo.history().single().second.id)
+            assertEquals(2, repo.inventory().size)
+        }
+    }
+
+    @Test fun oneMalformedRecordDoesNotHideOthers() = runBlocking {
+        withDb { db ->
+            val repo = MatchRepository(db.matchDao())
+            val ids = List(2) {
+                val game = repo.start(pair, rules = X01Rules(40, length = 1))
+                game.finish(1, 1)
+                game.state.value.id
+            }
+            db.openHelper.writableDatabase.execSQL("UPDATE matches SET format = 'broken' WHERE id = '${ids.first()}'")
+            val read = repo.readHistory()
+            assertEquals(2, repo.inventory().size)
+            assertEquals(listOf(ids.first().toString()), read.unreadable)
+            assertEquals(ids.last(), read.games.single().second.id)
         }
     }
 }
